@@ -6,8 +6,8 @@
   <parent>
     <groupId>com.reactor</groupId>
     <artifactId>java-rust-dubbo-spring-boot-parent</artifactId>
-    <version>0.2.1</version>
+    <version>0.3.0</version>
   </parent>
   <artifactId>java-rust-dubbo-annotations</artifactId>
-  <name>Java Rust Dubbo Compatibility Annotations</name>
+  <name>Java Rust Dubbo Canonical Annotations</name>
 </project>
