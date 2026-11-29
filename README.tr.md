@@ -4,6 +4,16 @@
 
 Spring Boot 3 için reflection kullanmayan bir Dubbo consumer ve provider kütüphanesidir. İş mantığı Java'da kalır. Küçük bir Rust native veri düzlemi; TCP bağlantılarını, Dubbo paketlerini, zaman aşımlarını, heartbeat işlemlerini, backpressure kontrolünü ve provider iletişimini yönetir.
 
+## 0.9.2 Sürümü
+
+Tüm Java, işlemci, enhancer, REST adaptörü ve native JAR bağımlılıklarını birlikte
+`0.9.2` sürümüne yükseltin (REST adaptörü `rust-java-rest:4.10.1` ile uyumludur).
+Yalnız provider olan Spring Boot uygulamaları (`spring.main.web-application-type=none`)
+native provider hizmet verirken artık ayakta kalır; native skaler JSON listeleri Hessian
+CESU-8 surrogate çiftlerini UTF-8 olarak yazar ve `-Areactor.dubbo.nativeArguments`
+isteğe bağlı (`false`) kalır. JNI ABI `3` korunur ve `0.9.2` native dosyaları yeniden
+derlenmiştir (Linux x64, EmaTech OpenJ9 21 üzerinde doğrulandı).
+
 ## 0.8.3 Sürümü
 
 Java, işlemci, adaptör ve native JAR bağımlılıklarını birlikte `0.8.3` sürümüne
@@ -141,15 +151,15 @@ Eski üretilmiş istemcilerin runtime girişleri korunur.
 - Windows x64, GLIBC 2.17 ve üzeri Linux x64 veya macOS 11 ve üzeri Apple Silicon Mac
 - Consumer ve provider tarafından ortak kullanılan küçük bir Java contract JAR'ı
 
-Kararlı sürüm: `0.8.3`; doğruluk kabulü yalnız Linux x64 içindir.
+Kararlı sürüm: `0.9.2`; doğruluk kabulü yalnız Linux x64 içindir.
 
 ### 0.8.0: Tipli Sonucu DTO Oluşturmadan Aktarın
 
 Sadece veriyi HTTP yanıtına aktaracaksanız `@DubboStreamed(directJson = true)` kullanın. Üretilen codec, native sonucu JSON alanlarına aktarır. Consumer tarafında her satır için DTO oluşturulmaz. Java satırları doğrulayacak veya değiştirecekse normal tipli sonucu kullanın.
 
-Rust-Java REST için isteğe bağlı `java-rust-dubbo-rest-adapter:0.8.3` ekleyin. `DubboJsonResponses.body(result)` mevcut sınırlı response protokolünü kullanır. Handler bu sonucu döndürür; sahiplik HTTP yanıtına geçer. Sonucu göndermeyecekseniz kapatın. Normal listeyi bu adaptöre vermeyin. Gizli DTO fallback yoktur.
+Rust-Java REST için isteğe bağlı `java-rust-dubbo-rest-adapter:0.9.2` ekleyin. `DubboJsonResponses.body(result)` mevcut sınırlı response protokolünü kullanır. Handler bu sonucu döndürür; sahiplik HTTP yanıtına geçer. Sonucu göndermeyecekseniz kapatın. Normal listeyi bu adaptöre vermeyin. Gizli DTO fallback yoktur.
 
-Akış tek geçişlidir. İkinci tüketim açık hata verir. Native yanıt, yazma tamamlandığında veya iptal edildiğinde bırakılır. REST 4.8.0 ve eşleşen native dosyaları kullanın. Spring uygulaması bu REST adaptörüne ihtiyaç duymaz.
+Akış tek geçişlidir. İkinci tüketim açık hata verir. Native yanıt, yazma tamamlandığında veya iptal edildiğinde bırakılır. REST 4.10.1 ve eşleşen native dosyaları kullanın. Spring uygulaması bu REST adaptörüne ihtiyaç duymaz.
 
 [Sürüm notları](RELEASE_NOTES.tr.md)
 
@@ -194,7 +204,7 @@ Kuyrukta süresi dolan iş başlatılmaz. Başlamış DB işlemi ağ timeout'u i
 JDBC timeout'unu ve idempotency kuralını ayrıca belirleyin. Java tamamlanana kadar native cevap belleği
 ve concurrency izni korunur. Yazma işlemi kendiliğinden tekrarlanmaz. Consumer timeout'unu da ayarlayın.
 
-Bu sürüm için eşleşen `0.8.3` DLL/SO/dylib dosyasını kullanın. Native ABI `3` korunur.
+Bu sürüm için eşleşen `0.9.2` DLL/SO/dylib dosyasını kullanın. Native ABI `3` korunur.
 Yeni girişler mevcut API'ye eklenir. İsteğe bağlı provider ölçümü için yayımlanmış
 [Glowroot `0.7.1` adaptörünü](https://github.com/esasmer-dou/java-rust-glowroot-agent/releases/tag/v0.7.1) kullanın:
 `java-rust-glowroot-spring-native-dubbo-adapter:0.7.1`. Tüm agent modüllerini aynı sürümde tutun.
@@ -279,7 +289,7 @@ Repository, starter, code generator, tek bir native platform artifact'ı ve buil
 
 ```xml
 <properties>
-  <java-rust-dubbo.version>0.8.3</java-rust-dubbo.version>
+  <java-rust-dubbo.version>0.9.2</java-rust-dubbo.version>
 </properties>
 
 <repositories>

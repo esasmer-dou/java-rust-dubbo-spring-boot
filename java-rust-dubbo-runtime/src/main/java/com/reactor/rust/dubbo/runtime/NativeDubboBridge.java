@@ -104,6 +104,21 @@ public final class NativeDubboBridge {
         }
     }
 
+    static int writeScalarJsonList(long handle, ByteBuffer output, int offset, int scalar,
+                                  int maxItems, int maxOutputBytes) {
+        ensureLoaded();
+        try {
+            return nativeWriteScalarJsonList(handle, output, offset, output.limit(), scalar,
+                    maxItems, maxOutputBytes);
+        } catch (UnsatisfiedLinkError missing) {
+            throw new DubboNativeException("Native scalar JSON requires an updated ABI 3 binary "
+                    + "with nativeWriteScalarJsonList; no Java codec fallback was attempted", missing);
+        }
+    }
+
+    private static native int nativeWriteScalarJsonList(long handle, ByteBuffer output,
+            int offset, int outputLimit, int scalar, int maxItems, int maxOutputBytes);
+
     public static long startProvider(int port, int ioWorkers, int businessWorkers,
                                      int queueCapacity, int maxPayloadBytes, int requestTimeoutMs,
                                      NativeDubboDispatcher dispatcher) {
@@ -206,6 +221,19 @@ public final class NativeDubboBridge {
             }
         }
     }
+
+    static long projectJsonList(long handle, NativeJsonSchema schema, ByteBuffer output,
+            int offset, int maxItems, int maxOutput) {
+        try {
+            return nativeProjectJsonList(handle, schema.program(), output, offset,
+                    output == null ? 0 : output.limit(), maxItems, maxOutput);
+        } catch (UnsatisfiedLinkError error) {
+            throw new DubboNativeException("Native JSON schema export is missing; use the coordinated ABI 3 native library", error);
+        }
+    }
+
+    private static native long nativeProjectJsonList(long handle, ByteBuffer schema, ByteBuffer output,
+            int offset, int limit, int maxItems, int maxOutput);
 
     private static native int nativeAbiVersion();
     private static native void nativeConfigure(int ioWorkers, int callbackWorkers,

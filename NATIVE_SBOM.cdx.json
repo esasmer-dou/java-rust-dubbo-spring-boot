@@ -2,9 +2,9 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
   "version": 1,
-  "serialNumber": "urn:uuid:c25059f7-aa57-4ab1-9003-b8682779a349",
+  "serialNumber": "urn:uuid:97cd3adb-b09b-4466-8e64-511235c8e932",
   "metadata": {
-    "timestamp": "2026-11-07T00:00:00Z",
+    "timestamp": "2026-11-29T08:05:40.344517685Z",
     "tools": [
       {
         "vendor": "CycloneDX",
@@ -14,23 +14,23 @@
     ],
     "component": {
       "type": "library",
-      "bom-ref": "path+file:///mnt/e/ReactorRepository/rust-spring-performance/java-rust-dubbo-spring-boot/rust-dubbo-native#0.8.2",
+      "bom-ref": "path+file:///home/runner/work/java-rust-dubbo-spring-boot-source/java-rust-dubbo-spring-boot-source/rust-dubbo-native#0.9.2",
       "name": "rust-dubbo-native",
-      "version": "0.8.2",
+      "version": "0.9.2",
       "scope": "required",
       "licenses": [
         {
           "expression": "Apache-2.0"
         }
       ],
-      "purl": "pkg:cargo/rust-dubbo-native@0.8.2?download_url=file://.",
+      "purl": "pkg:cargo/rust-dubbo-native@0.9.2?download_url=file://.",
       "components": [
         {
           "type": "library",
-          "bom-ref": "path+file:///mnt/e/ReactorRepository/rust-spring-performance/java-rust-dubbo-spring-boot/rust-dubbo-native#0.8.2 bin-target-0",
+          "bom-ref": "path+file:///home/runner/work/java-rust-dubbo-spring-boot-source/java-rust-dubbo-spring-boot-source/rust-dubbo-native#0.9.2 bin-target-0",
           "name": "rust_dubbo",
-          "version": "0.8.2",
-          "purl": "pkg:cargo/rust-dubbo-native@0.8.2?download_url=file://.#src/lib.rs"
+          "version": "0.9.2",
+          "purl": "pkg:cargo/rust-dubbo-native@0.9.2?download_url=file://.#src/lib.rs"
         }
       ]
     },
@@ -38,34 +38,22 @@
       {
         "name": "cdx:rustc:sbom:target:all_targets",
         "value": "true"
-      },
-      {
-        "name": "distribution:source-revision",
-        "value": "984c1925f6b6efe17c5324f7802ddf3b95128a45"
-      },
-      {
-        "name": "distribution:native-build-run",
-        "value": "42348372720"
-      },
-      {
-        "name": "distribution:inventory-refresh",
-        "value": "Existing cargo-cyclonedx 0.5.9 inventory; locked dependency graph unchanged except workspace versions; no generator rerun."
       }
     ]
   },
   "components": [
     {
       "type": "library",
-      "bom-ref": "path+file:///mnt/e/ReactorRepository/rust-spring-performance/java-rust-dubbo-spring-boot/rust-dubbo-core#0.8.2",
+      "bom-ref": "path+file:///home/runner/work/java-rust-dubbo-spring-boot-source/java-rust-dubbo-spring-boot-source/rust-dubbo-core#0.9.2",
       "name": "rust-dubbo-core",
-      "version": "0.8.2",
+      "version": "0.9.2",
       "scope": "required",
       "licenses": [
         {
           "expression": "Apache-2.0"
         }
       ],
-      "purl": "pkg:cargo/rust-dubbo-core@0.8.2?download_url=file://../rust-dubbo-core"
+      "purl": "pkg:cargo/rust-dubbo-core@0.9.2?download_url=file://../rust-dubbo-core"
     },
     {
       "type": "library",
@@ -580,6 +568,41 @@
     },
     {
       "type": "library",
+      "bom-ref": "registry+https://github.com/rust-lang/crates.io-index#same-file@1.0.6",
+      "author": "Andrew Gallant <jamslam@gmail.com>",
+      "name": "same-file",
+      "version": "1.0.6",
+      "description": "A simple crate for determining whether two file paths point to the same file. ",
+      "scope": "excluded",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Unlicense OR MIT"
+        }
+      ],
+      "purl": "pkg:cargo/same-file@1.0.6",
+      "externalReferences": [
+        {
+          "type": "documentation",
+          "url": "https://docs.rs/same-file"
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/BurntSushi/same-file"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/BurntSushi/same-file"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "registry+https://github.com/rust-lang/crates.io-index#socket2@0.6.5",
       "author": "Alex Crichton <alex@alexcrichton.com>, Thomas de Zeeuw <thomasdezeeuw@gmail.com>",
       "name": "socket2",
@@ -828,6 +851,41 @@
     },
     {
       "type": "library",
+      "bom-ref": "registry+https://github.com/rust-lang/crates.io-index#walkdir@2.5.0",
+      "author": "Andrew Gallant <jamslam@gmail.com>",
+      "name": "walkdir",
+      "version": "2.5.0",
+      "description": "Recursively walk a directory.",
+      "scope": "excluded",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "29790946404f91d9c5d06f9874efddea1dc06c5efe94541a7d6863108e3a5e4b"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Unlicense OR MIT"
+        }
+      ],
+      "purl": "pkg:cargo/walkdir@2.5.0",
+      "externalReferences": [
+        {
+          "type": "documentation",
+          "url": "https://docs.rs/walkdir/"
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/BurntSushi/walkdir"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/BurntSushi/walkdir"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "registry+https://github.com/rust-lang/crates.io-index#wasi@0.11.1+wasi-snapshot-preview1",
       "author": "The Cranelift Project Developers",
       "name": "wasi",
@@ -854,6 +912,41 @@
         {
           "type": "vcs",
           "url": "https://github.com/bytecodealliance/wasi"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "registry+https://github.com/rust-lang/crates.io-index#winapi-util@0.1.11",
+      "author": "Andrew Gallant <jamslam@gmail.com>",
+      "name": "winapi-util",
+      "version": "0.1.11",
+      "description": "A dumping ground for high level safe wrappers over windows-sys.",
+      "scope": "excluded",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Unlicense OR MIT"
+        }
+      ],
+      "purl": "pkg:cargo/winapi-util@0.1.11",
+      "externalReferences": [
+        {
+          "type": "documentation",
+          "url": "https://docs.rs/winapi-util"
+        },
+        {
+          "type": "website",
+          "url": "https://github.com/BurntSushi/winapi-util"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/BurntSushi/winapi-util"
         }
       ]
     },
@@ -1155,18 +1248,18 @@
   ],
   "dependencies": [
     {
-      "ref": "path+file:///mnt/e/ReactorRepository/rust-spring-performance/java-rust-dubbo-spring-boot/rust-dubbo-core#0.8.2",
+      "ref": "path+file:///home/runner/work/java-rust-dubbo-spring-boot-source/java-rust-dubbo-spring-boot-source/rust-dubbo-core#0.9.2",
       "dependsOn": [
         "registry+https://github.com/rust-lang/crates.io-index#bytes@1.12.1"
       ]
     },
     {
-      "ref": "path+file:///mnt/e/ReactorRepository/rust-spring-performance/java-rust-dubbo-spring-boot/rust-dubbo-native#0.8.2",
+      "ref": "path+file:///home/runner/work/java-rust-dubbo-spring-boot-source/java-rust-dubbo-spring-boot-source/rust-dubbo-native#0.9.2",
       "dependsOn": [
         "registry+https://github.com/rust-lang/crates.io-index#bytes@1.12.1",
         "registry+https://github.com/rust-lang/crates.io-index#crossbeam-channel@0.5.16",
         "registry+https://github.com/rust-lang/crates.io-index#jni@0.21.1",
-        "path+file:///mnt/e/ReactorRepository/rust-spring-performance/java-rust-dubbo-spring-boot/rust-dubbo-core#0.8.2",
+        "path+file:///home/runner/work/java-rust-dubbo-spring-boot-source/java-rust-dubbo-spring-boot-source/rust-dubbo-core#0.9.2",
         "registry+https://github.com/rust-lang/crates.io-index#tokio@1.53.1"
       ]
     },
@@ -1223,6 +1316,7 @@
         "registry+https://github.com/rust-lang/crates.io-index#jni-sys@0.3.1",
         "registry+https://github.com/rust-lang/crates.io-index#log@0.4.34",
         "registry+https://github.com/rust-lang/crates.io-index#thiserror@1.0.69",
+        "registry+https://github.com/rust-lang/crates.io-index#walkdir@2.5.0",
         "registry+https://github.com/rust-lang/crates.io-index#windows-sys@0.45.0"
       ]
     },
@@ -1256,6 +1350,12 @@
       "ref": "registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47",
       "dependsOn": [
         "registry+https://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107"
+      ]
+    },
+    {
+      "ref": "registry+https://github.com/rust-lang/crates.io-index#same-file@1.0.6",
+      "dependsOn": [
+        "registry+https://github.com/rust-lang/crates.io-index#winapi-util@0.1.11"
       ]
     },
     {
@@ -1319,7 +1419,20 @@
       "ref": "registry+https://github.com/rust-lang/crates.io-index#unicode-ident@1.0.24"
     },
     {
+      "ref": "registry+https://github.com/rust-lang/crates.io-index#walkdir@2.5.0",
+      "dependsOn": [
+        "registry+https://github.com/rust-lang/crates.io-index#same-file@1.0.6",
+        "registry+https://github.com/rust-lang/crates.io-index#winapi-util@0.1.11"
+      ]
+    },
+    {
       "ref": "registry+https://github.com/rust-lang/crates.io-index#wasi@0.11.1+wasi-snapshot-preview1"
+    },
+    {
+      "ref": "registry+https://github.com/rust-lang/crates.io-index#winapi-util@0.1.11",
+      "dependsOn": [
+        "registry+https://github.com/rust-lang/crates.io-index#windows-sys@0.61.2"
+      ]
     },
     {
       "ref": "registry+https://github.com/rust-lang/crates.io-index#windows-link@0.2.1"

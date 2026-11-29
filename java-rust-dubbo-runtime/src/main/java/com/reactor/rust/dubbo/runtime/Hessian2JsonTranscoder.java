@@ -12,7 +12,6 @@ public final class Hessian2JsonTranscoder {
     private static final String[] DATE_FIELDS = {"year", "month", "day"};
     private final DirectJsonWriterPool pool;
     private final int slot;
-    volatile Thread owner;
     private final byte[] bytes = new byte[64 * 1024];
     private final Hessian2JsonInput context = new Hessian2JsonInput();
     private OutputStream target;
@@ -38,7 +37,7 @@ public final class Hessian2JsonTranscoder {
     }
 
     void detach() {
-        if (owner != Thread.currentThread()) throw new IllegalStateException("Direct JSON writer is not owned by the caller");
+        if (!pool.ownedByCaller(slot)) throw new IllegalStateException("Direct JSON writer is not owned by the caller");
         try { context.detach(); }
         finally {
             target = null;
@@ -386,7 +385,7 @@ public final class Hessian2JsonTranscoder {
     static DubboCodecException outputBudget() { return new DubboCodecException("Direct JSON response output byte budget exceeded"); }
     long bytesWritten() { return flushed; }
     public Hessian2JsonInput input(Hessian2Input in) {
-        if (owner != Thread.currentThread() || !context.attachedTo(in)) throw new IllegalStateException("Direct JSON transcoder/input/owner mismatch");
+        if (!pool.ownedByCaller(slot) || !context.attachedTo(in)) throw new IllegalStateException("Direct JSON transcoder/input/owner mismatch");
         return context;
     }
 }

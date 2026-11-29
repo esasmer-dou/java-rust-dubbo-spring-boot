@@ -160,7 +160,7 @@ public final class RustDubboProcessor extends AbstractProcessor {
                 if (timeout <= 0) error(method.element(), "@DubboMethod timeoutMs must be positive");
             }
             methods.add(new MethodContract(method.name(), method.descriptor(), method.id(),
-                    method.element(), method.type(), method.streamed(), method.directJson(), timeout));
+                    method.element(), method.type(), method.streamed(), method.directJson(), method.nativeJson(), timeout));
         }
         return List.copyOf(methods);
     }
@@ -237,7 +237,7 @@ public final class RustDubboProcessor extends AbstractProcessor {
                 }
             }
             methods.add(new MethodContract(method.name(), method.descriptor(), method.id(),
-                    method.element(), method.type(), method.streamed(), method.directJson(), timeout));
+                    method.element(), method.type(), method.streamed(), method.directJson(), method.nativeJson(), timeout));
         }
         return List.copyOf(methods);
     }
@@ -310,13 +310,15 @@ public final class RustDubboProcessor extends AbstractProcessor {
                 String key = method.getSimpleName() + descriptor;
                 boolean streamed = hasAnnotation(method, STREAMED);
                 boolean directJson = streamed && AnnotationValues.of(method, STREAMED).bool("directJson");
+                boolean nativeJson = streamed && AnnotationValues.of(method, STREAMED).bool("nativeJson");
+                if (nativeJson && !directJson) error(method, "@DubboStreamed nativeJson requires directJson=true");
                 if (streamed && !isConcreteList(type.getReturnType())) {
                     error(method, "@DubboStreamed requires a synchronous java.util.List<T> return type");
                     streamed = false;
                     directJson = false;
                 }
                 result.putIfAbsent(key, new MethodContract(method.getSimpleName().toString(), descriptor,
-                        StableIds.fnv1a32(identity), method, type, streamed, directJson, 0));
+                        StableIds.fnv1a32(identity), method, type, streamed, directJson, nativeJson, 0));
             } catch (IllegalArgumentException exception) {
                 error(method, exception.getMessage());
             }
@@ -406,7 +408,7 @@ public final class RustDubboProcessor extends AbstractProcessor {
     }
 
     record MethodContract(String name, String descriptor, int id, ExecutableElement element,
-                          ExecutableType type, boolean streamed, boolean directJson, int timeoutMs) {}
+                          ExecutableType type, boolean streamed, boolean directJson, boolean nativeJson, int timeoutMs) {}
     record ReferenceContract(String owner, String field, String contract, String group,
                              String version, boolean check, int timeoutMs,
                              VariableElement fieldElement, TypeElement contractElement,

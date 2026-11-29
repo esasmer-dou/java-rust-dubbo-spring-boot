@@ -1,8 +1,10 @@
 package com.reactor.rust.dubbo.runtime;
 
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /** One lazy, immutable-capacity pool. Admission never waits for another writer. */
 final class DirectJsonWriterPool {
@@ -16,6 +18,8 @@ final class DirectJsonWriterPool {
     private static volatile DirectJsonWriterPool global;
     private static final OutputStream ROOT_PROBE_OUTPUT = OutputStream.nullOutputStream();
     private final Hessian2JsonTranscoder[] writers;
+    private final NativeOutput[] nativeOutputs;
+    private final AtomicReferenceArray<Thread> owners;
     private final AtomicInteger available;
     final long scanLimit, outputLimit;
     private final String rejectionMessage;
@@ -28,8 +32,9 @@ final class DirectJsonWriterPool {
         this.outputLimit = outputLimit;
         rejectionMessage = "Direct JSON writer pool is full (slots=" + slots + ')';
         writers = new Hessian2JsonTranscoder[slots];
+        nativeOutputs = new NativeOutput[slots];
+        owners = new AtomicReferenceArray<>(slots);
         available = new AtomicInteger(slots == 32 ? -1 : (1 << slots) - 1);
-        for (int index = 0; index < slots; index++) writers[index] = new Hessian2JsonTranscoder(this, index);
     }
 
     static DirectJsonWriterPool global() {
@@ -67,12 +72,14 @@ final class DirectJsonWriterPool {
     Hessian2JsonTranscoder acquire(Hessian2Input input, OutputStream target) {
         java.util.Objects.requireNonNull(input, "input");
         java.util.Objects.requireNonNull(target, "target");
-        Hessian2JsonTranscoder writer = writers[claim()];
+        int slot = claim();
+        Hessian2JsonTranscoder writer = null;
         try {
+            writer = writer(slot);
             writer.attach(input, target);
             return writer;
         } catch (RuntimeException | Error failure) {
-            try { writer.detach(); }
+            try { if (writer == null) release(slot); else writer.detach(); }
             catch (RuntimeException | Error cleanupFailure) {
                 if (cleanupFailure != failure) failure.addSuppressed(cleanupFailure);
             }
@@ -83,13 +90,14 @@ final class DirectJsonWriterPool {
     Hessian2JsonInput.Root readRoot(Hessian2Input input) {
         java.util.Objects.requireNonNull(input, "input");
         int slot = claim();
-        Hessian2JsonTranscoder writer = writers[slot];
+        Hessian2JsonTranscoder writer = null;
         boolean attached = false;
         Throwable failure = null;
         try {
             // Keep admission, but don't attach/reset the output context just to read an untyped header.
             Hessian2JsonInput.Root root = Hessian2JsonInput.readUntypedRoot(input, scanLimit);
             if (root != null) return root;
+            writer = writer(slot);
             attached = true;
             writer.attach(input, ROOT_PROBE_OUTPUT);
             return writer.input(input).readRoot();
@@ -108,13 +116,13 @@ final class DirectJsonWriterPool {
         }
     }
 
-    private int claim() {
+    int claim() {
         Thread thread = Thread.currentThread();
         // This caller's reserved slot stays occupied until it clears its owner and releases it.
         int occupied = ~available.get() & (-1 >>> (32 - writers.length));
         while (occupied != 0) {
             int slot = Integer.numberOfTrailingZeros(occupied);
-            if (writers[slot].owner == thread) throw new IllegalStateException("Direct JSON output is not reentrant on the same thread");
+            if (owners.get(slot) == thread) throw new IllegalStateException("Direct JSON output is not reentrant on the same thread");
             occupied &= occupied - 1;
         }
         int free, bit;
@@ -124,27 +132,64 @@ final class DirectJsonWriterPool {
             bit = Integer.lowestOneBit(free);
         } while (!available.compareAndSet(free, free & ~bit));
         int index = Integer.numberOfTrailingZeros(bit);
-        writers[index].owner = thread;
+        owners.set(index, thread);
         return index;
     }
 
     void release(int slot) {
-        writers[slot].owner = null;
+        owners.set(slot, null);
         int previous, bit = 1 << slot;
         do { previous = available.get(); } while (!available.compareAndSet(previous, previous | bit));
     }
 
     int capacity() { return writers.length; }
+    boolean ownedByCaller(int slot) { return owners.get(slot) == Thread.currentThread(); }
+    // A slot is exclusive and release/acquire publishes its lazily created writer.
+    private Hessian2JsonTranscoder writer(int slot) {
+        Hessian2JsonTranscoder writer = writers[slot];
+        if (writer == null) writers[slot] = writer = new Hessian2JsonTranscoder(this, slot);
+        return writer;
+    }
+    NativeOutput nativeOutput(int slot) {
+        if (!ownedByCaller(slot)) throw new IllegalStateException("Native JSON output requires an owned pool slot");
+        NativeOutput output = nativeOutputs[slot];
+        if (output == null) nativeOutputs[slot] = output = new NativeOutput();
+        return output;
+    }
     int active() { return writers.length - Integer.bitCount(available.get()); }
     long payloadCapacity() { return (long) writers.length * (65536 + Hessian2JsonCursor.CAPACITY); }
+    long allocatedPayloadCapacity() {
+        long bytes = 0;
+        for (Hessian2JsonTranscoder writer : writers) if (writer != null) bytes += 65536 + Hessian2JsonCursor.CAPACITY;
+        return bytes;
+    }
     boolean idleAndDetached() {
         if (active() != 0) return false;
         for (int index = 0; index < writers.length; index++) {
-            if (writers[index].owner != null || !writers[index].detached()) return false;
+            if (owners.get(index) != null || writers[index] != null && !writers[index].detached()) return false;
         }
         return true;
     }
     static int initializedSlots() { return global == null ? 0 : global.capacity(); }
+
+    /** Slot-local scratch only: never retains a response, ClassLoader or HTTP stream. */
+    static final class NativeOutput {
+        static final int PREFIX_BYTES = 1024;
+        final byte[] chunk = new byte[PREFIX_BYTES];
+        private ByteBuffer prefix;
+        private byte[] ownedChunk;
+
+        ByteBuffer prefix() {
+            if (prefix == null) prefix = ByteBuffer.allocateDirect(PREFIX_BYTES);
+            return prefix;
+        }
+
+        byte[] ownedChunk(int length) {
+            if (length <= chunk.length) return chunk;
+            if (ownedChunk == null) ownedChunk = new byte[8192];
+            return ownedChunk;
+        }
+    }
 
     private static final class PoolExhausted extends RejectedExecutionException {
         private PoolExhausted(String message) { super(message); }
