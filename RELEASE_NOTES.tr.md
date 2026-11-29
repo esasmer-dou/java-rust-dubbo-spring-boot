@@ -1,3 +1,41 @@
+# 0.9.2
+
+Yayın tarihi: 29 Kasım 2026. Linux x64 doğruluk kabulü EmaTech üzerinde geçti
+(OpenJ9 21, `-XX:-UseJITServer`); Windows x64 ve macOS ARM64 çalışma zamanı davranışları
+bu sürümde doğrulanmadı.
+
+Desteklenen on üretim modülünü, parent POM'u, processor, enhancer, REST adaptörü ve
+native JAR'ları `0.9.2` sürümüne hizalayın; istemcileri yeniden üretin. İsteğe bağlı
+REST adaptörü `com.reactor:rust-java-rest:4.10.1` ile uyumludur. Native ABI `3` ve mevcut
+Java/JNI imzaları değişmez; JNI birincil köprü olarak kalır.
+
+## Değişiklikler
+
+- **Yalnız-provider yaşam döngüsü koruması:** Native iş worker'ları JVM'e daemon thread
+  olarak bağlandığından `RustDubboLifecycle`, native provider hizmet verirken park edilmiş
+  tek bir non-daemon thread tutar ve `stop()` veya başarısız consumer açılış kontrolünde
+  serbest bırakır. Böylece `spring.main.web-application-type=none` uygulamaları açılışta
+  hemen kapanmaz.
+- **Codec ve direct JSON güncellemeleri:** Üretilmiş codec, direct JSON sahipliği ve
+  native istek güncellemeleri ile native skaler JSON listelerinde Hessian CESU-8 surrogate
+  çiftlerinin geçerli UTF-8 olarak yazılması dahildir.
+- **İsteğe bağlı native argümanlar:** `-Areactor.dubbo.nativeArguments=true`, henüz eşli
+  A/B performans ölçümü bulunmadığı için varsayılan `false` olarak isteğe bağlı kalır.
+- **Geçmiş `R-P05-HTTP-001` notu:** 28 Kasım 2026'da eşzamanlı paired EmaTech kapısında
+  yeniden ölçülmüş ve geçmiş küçük-HTTP gerilemesi tekrarlanmamıştır.
+
+## Provenance ve Doğrulama
+
+Native ikili dosyalar ve SBOM'lar `adee462ec17a58e9dc7fbbc1b197b8c0d0e2133f` kaynak revizyonundan (`46240113815`
+yayın çalışması) üretildi. Linux GLIBC 2.17 tabanı korunur. Linux x64 EmaTech doğrulama
+kapısı `2026-11-29T09:39Z` tarihinde Linux native SHA-256 `bf7833697a5bc7beffaa20d9af0d5e2748aae9b20d75068e8835d8869d73c071` ve kanıt arşivi
+SHA-256 `5ea62fc7c8692e64e56ecc1ea5e44a7b1f86b358944d16772be6fc27bccfe750` ile tamamlandı: toplam 363 test (runtime 225, codegen 84,
+integration 20, interop 15, starter 9, rest-adapter 8, apache-compat 1, packaging 1),
+350 başarılı, 13 atlandı, 0 hata/başarısızlık. Bu doğruluk kontrolü tüm platformlar veya
+tüm iş yükleri için performans kabulü iddiası değildir.
+
+---
+
 # 0.8.3
 
 Birden çok JVM aynı kullanıcı diziniyle açıldığında oluşabilen JNI kurulum

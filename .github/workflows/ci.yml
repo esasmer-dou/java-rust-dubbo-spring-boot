@@ -44,6 +44,15 @@ jobs:
           distribution: semeru
           java-version: '21'
           cache: maven
+      - name: Checkout aligned rust-java-rest
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: esasmer-dou/rust-java-rest
+          ref: v4.10.1
+          path: rust-java-rest-dependency
+      - name: Install aligned rust-java-rest locally
+        # The optional REST adapter compiles against rust-java-rest (provided scope).
+        run: mvn -B -ntp -f rust-java-rest-dependency/pom.xml -DskipTests install
       - name: Build production modules
         run: mvn -B -ntp clean verify
       - name: Verify GLIBC 2.17 boundary
@@ -87,6 +96,15 @@ jobs:
           distribution: semeru
           java-version: '21'
           cache: maven
+      - name: Checkout aligned rust-java-rest
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: esasmer-dou/rust-java-rest
+          ref: v4.10.1
+          path: rust-java-rest-dependency
+      - name: Install aligned rust-java-rest locally
+        # The optional REST adapter compiles against rust-java-rest (provided scope).
+        run: mvn -B -ntp -f rust-java-rest-dependency/pom.xml -DskipTests install
       - name: Build production modules
         run: mvn -B -ntp clean verify
       - name: Verify pinned native checksums
@@ -159,6 +177,15 @@ jobs:
           expected="$(awk -v path="$binary" '$2 == path {print $1}' NATIVE_SHA256SUMS)"
           actual="$(shasum -a 256 "$binary" | awk '{print $1}')"
           [[ -n "$expected" && "$actual" == "$expected" ]] || { echo 'macOS checksum mismatch'; exit 1; }
+      - name: Checkout aligned rust-java-rest
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: esasmer-dou/rust-java-rest
+          ref: v4.10.1
+          path: rust-java-rest-dependency
+      - name: Install aligned rust-java-rest locally
+        # The optional REST adapter compiles against rust-java-rest (provided scope).
+        run: mvn -B -ntp -f rust-java-rest-dependency/pom.xml -DskipTests install
       - name: Build production modules
         run: mvn -B -ntp clean verify
       - name: Load macOS native library and verify ABI

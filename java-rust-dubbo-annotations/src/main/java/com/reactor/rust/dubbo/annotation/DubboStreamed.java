@@ -24,4 +24,7 @@ public @interface DubboStreamed {
      * consumption starts. Choosing either mode permanently excludes the other for that response.
      */
     boolean directJson() default false;
+
+    /** Explicit Rust schema projection; requires directJson and a supported acyclic record/scalar List schema. */
+    boolean nativeJson() default false;
 }

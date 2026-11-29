@@ -1,5 +1,21 @@
 # Değişiklik Kaydı
 
+## 0.9.2 - 2026-11-29
+
+- Yalnız provider olan uygulamalar (`spring.main.web-application-type=none`), native
+  provider hizmet verirken `RustDubboLifecycle` içinde park edilmiş tek bir non-daemon
+  thread tutularak ayakta kalır (native iş worker'ları daemon thread olarak bağlanır).
+- `rust-java-rest` `4.10.1` ile uyumlu üretilmiş codec, direct JSON sahipliği, native
+  istek güncellemeleri ve kaynak `adee462ec17a58e9dc7fbbc1b197b8c0d0e2133f` (derleme
+  `46240113815`) üzerinden üretilmiş Windows x64, Linux x64 ve macOS ARM64 native
+  dosyaları yayımlanır. Native ABI `3` ve mevcut JNI imzaları değişmez.
+- Native skaler JSON listeleri Hessian CESU-8 surrogate çiftlerini geçerli UTF-8 olarak yazar.
+- `-Areactor.dubbo.nativeArguments` isteğe bağlı kalır (varsayılan `false`; henüz eşli
+  A/B ölçümü yoktur).
+- Linux x64 EmaTech doğruluk kontrolü OpenJ9 21 (`-XX:-UseJITServer`) üzerinde geçti:
+  toplam 363 test, 350 başarılı, 13 atlandı (8 allocation kontrolü, 5 ABI-3 fixture),
+  0 hata/başarısızlık. Windows x64 ve macOS ARM64 bu sürümde yalnız derleme kapsamındadır.
+
 ## 0.8.3
 
 - Paylaşılan kullanıcı dizinindeki eşzamanlı JNI kurulum yarışını düzelt.

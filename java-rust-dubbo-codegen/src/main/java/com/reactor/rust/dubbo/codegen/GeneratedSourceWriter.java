@@ -1,6 +1,8 @@
 package com.reactor.rust.dubbo.codegen;
 
 import java.io.IOException;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.Writer;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -123,6 +125,7 @@ final class GeneratedSourceWriter {
         if (method.directJson()) {
             DeclaredType list = (DeclaredType) signature.getReturnType();
             codecs.registerDirect(list.getTypeArguments().get(0), method.element(), new HashSet<>(), 0);
+            if (method.nativeJson()) codecs.registerNative(list, method.element());
         }
     }
 
@@ -287,9 +290,10 @@ final class GeneratedSourceWriter {
         if (usesDirectIntArgument(method)) {
             TypeMirror itemType = ((DeclaredType) signature.getReturnType()).getTypeArguments().get(0);
             line(source, "      // Request codec: native-int");
-            line(source, "      return invokeIntDirectJsonList(" + method.id()
+            line(source, "      return " + (method.nativeJson() ? "invokeIntNativeJsonList(" : "invokeIntDirectJsonList(") + method.id()
                     + ", arg0, " + method.timeoutMs() + ", in -> " + codecs.readCall(itemType, "in")
-                    + ", (in, json) -> " + codecs.jsonCall(itemType, "in", "json") + ");");
+                    + ", (in, json) -> " + codecs.jsonCall(itemType, "in", "json")
+                    + (method.nativeJson() ? ", " + codecs.nativeName(signature.getReturnType()) : "") + ");");
             line(source, "    }");
             return;
         }
@@ -313,9 +317,10 @@ final class GeneratedSourceWriter {
             DeclaredType listType = (DeclaredType) signature.getReturnType();
             TypeMirror itemType = listType.getTypeArguments().get(0);
             if (method.directJson()) {
-                line(source, "        return invokeDirectJsonList(" + method.id()
-                        + ", call" + timeout + ", in -> " + codecs.readCall(itemType, "in")
-                        + ", (in, json) -> " + codecs.jsonCall(itemType, "in", "json") + ");");
+                line(source, "        return " + (method.nativeJson() ? "invokeNativeJsonList(" : "invokeDirectJsonList(") + method.id()
+                        + ", call" + (method.nativeJson() ? ", " + method.timeoutMs() : timeout) + ", in -> " + codecs.readCall(itemType, "in")
+                        + ", (in, json) -> " + codecs.jsonCall(itemType, "in", "json")
+                        + (method.nativeJson() ? ", " + codecs.nativeName(signature.getReturnType()) : "") + ");");
             } else {
                 line(source, "        return invokeStreamedList(" + method.id()
                         + ", call" + timeout + ", in -> " + codecs.readCall(itemType, "in") + ");");
@@ -685,6 +690,72 @@ final class GeneratedSourceWriter {
         private final Map<String, TypeMirror> directTypes = new LinkedHashMap<>();
         private final Map<String, Integer> directHeights = new LinkedHashMap<>();
         private final Map<String, Integer> directWireValues = new LinkedHashMap<>();
+        private final Map<String, byte[]> nativeSchemas = new LinkedHashMap<>();
+
+        String nativeName(TypeMirror type) {
+            return "NATIVE_JSON_" + Integer.toUnsignedString(StableIds.fnv1a32(key(type)), 16);
+        }
+
+        void registerNative(TypeMirror root, Element usage) throws IOException {
+            if (nativeSchemas.containsKey(key(root))) return;
+            Map<String, Integer> indices = new LinkedHashMap<>();
+            List<TypeMirror> nodes = new ArrayList<>();
+            nativeNode(root, usage, indices, nodes, 0);
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            try (DataOutputStream out = new DataOutputStream(bytes)) {
+                out.writeByte(1);
+                out.writeShort(nodes.size());
+                out.writeShort(indices.get(key(root)));
+                for (TypeMirror type : nodes) {
+                    CodecType codec = registered.get(key(type));
+                    int kind = nativeKind(type, codec);
+                    out.writeByte(kind);
+                    out.writeByte(type.getKind().isPrimitive() ? 0 : 1);
+                    if (codec instanceof BeanCodec bean) {
+                        nativeString(out, binaryName(bean.element));
+                        out.writeByte(bean.properties.size());
+                        for (BeanProperty property : bean.properties) {
+                            nativeString(out, property.name());
+                            out.writeShort(indices.get(key(property.type())));
+                        }
+                    } else if (codec instanceof ListCodec list) {
+                        out.writeShort(indices.get(key(list.item)));
+                    }
+                }
+            }
+            if (bytes.size() > 8192) fail(usage, "nativeJson schema exceeds 8192 bytes");
+            nativeSchemas.put(key(root), bytes.toByteArray());
+        }
+
+        private void nativeNode(TypeMirror type, Element usage, Map<String, Integer> indices,
+                                List<TypeMirror> nodes, int depth) throws IOException {
+            if (depth >= 32) fail(usage, "nativeJson schema exceeds 32 levels");
+            if (indices.containsKey(key(type))) return;
+            CodecType codec = registered.get(key(type));
+            if (nativeKind(type, codec) == 0) fail(usage,
+                    "nativeJson supports boolean, int, long, String, acyclic records and concrete Lists only; unsupported "
+                            + type + ". Use directJson=true without nativeJson for the generated Java codec.");
+            for (TypeMirror dependency : codec.dependencies()) nativeNode(dependency, usage, indices, nodes, depth + 1);
+            if (nodes.size() >= 64) fail(usage, "nativeJson schema exceeds 64 distinct types");
+            indices.put(key(type), nodes.size());
+            nodes.add(type);
+        }
+
+        private int nativeKind(TypeMirror type, CodecType codec) {
+            return switch (type.toString()) {
+                case "boolean", "java.lang.Boolean" -> 1;
+                case "int", "java.lang.Integer" -> 2;
+                case "long", "java.lang.Long" -> 3;
+                case "java.lang.String" -> 4;
+                default -> codec instanceof BeanCodec ? 5 : codec instanceof ListCodec ? 6 : 0;
+            };
+        }
+
+        private void nativeString(DataOutputStream out, String value) throws IOException {
+            byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+            out.writeShort(bytes.length);
+            out.write(bytes);
+        }
 
         void registerDirect(TypeMirror type, Element usage, Set<String> active, int depth) throws IOException {
             String key = key(type);
@@ -780,6 +851,14 @@ final class GeneratedSourceWriter {
                 codec.emit(source);
             }
             for (TypeMirror type : directTypes.values()) emitDirect(source, type, registered.get(key(type)));
+            for (var entry : nativeSchemas.entrySet()) {
+                String name = "NATIVE_JSON_" + Integer.toUnsignedString(StableIds.fnv1a32(entry.getKey()), 16);
+                String bytes = java.util.stream.IntStream.range(0, entry.getValue().length)
+                        .mapToObj(index -> Byte.toString(entry.getValue()[index]))
+                        .collect(java.util.stream.Collectors.joining(","));
+                line(source, "  private static final com.reactor.rust.dubbo.runtime.NativeJsonSchema " + name
+                        + " = new com.reactor.rust.dubbo.runtime.NativeJsonSchema(new byte[]{" + bytes + "});");
+            }
         }
 
         private void emitDirect(StringBuilder source, TypeMirror type, CodecType codec) {
@@ -787,6 +866,8 @@ final class GeneratedSourceWriter {
             String method = methodName("transcodeToJson", type);
             if (codec instanceof BeanCodec bean) {
                 String plan = "com.reactor.rust.dubbo.runtime.Hessian2JsonObjectPlan";
+                // Native projection must not initialize the Java fallback's plans and lambdas.
+                line(source, "  private static final class JsonObject_" + suffix + " {");
                 line(source, "  private static final " + plan + " JSON_OBJECT_" + suffix + " = new " + plan + '(');
                 line(source, "      \"" + escape(binaryName(bean.element)) + "\", field -> switch (field) {");
                 for (int index = 0; index < bean.properties.size(); index++)
@@ -802,14 +883,17 @@ final class GeneratedSourceWriter {
                         .map(property -> jsonBuiltin(property.type()) == null
                                 ? "(in, json) -> " + methodName("transcodeToJson", property.type()) + "(in, json)" : "null")
                         .collect(java.util.stream.Collectors.joining(",")) + "});");
+                line(source, "  }");
             }
             if (codec instanceof EnumCodec enumeration) {
+                line(source, "  private static final class JsonEnum_" + suffix + " {");
                 line(source, "  private static final String[] JSON_ENUM_" + suffix + " = new String[]{"
                         + enumeration.constants.stream().map(name -> "\"" + escape(name) + "\"")
                         .collect(java.util.stream.Collectors.joining(",")) + "};");
                 line(source, "  private static final byte[][] JSON_ENUM_BYTES_" + suffix + " = new byte[][]{"
                         + enumeration.constants.stream().map(name -> jsonBytes(name, false))
                         .collect(java.util.stream.Collectors.joining(",")) + "};");
+                line(source, "  }");
             }
             line(source, "  public static void " + method
                     + "(com.reactor.rust.dubbo.runtime.Hessian2Input in, com.reactor.rust.dubbo.runtime.Hessian2JsonTranscoder json) throws java.io.IOException {");
@@ -819,7 +903,7 @@ final class GeneratedSourceWriter {
             if (!(codec instanceof PrimitiveCodec) && !(codec instanceof BeanCodec) && !ownsNull)
                 line(source, "    if (json.writeNull(in)) return;");
             if (codec instanceof BeanCodec) {
-                line(source, "    JSON_OBJECT_" + suffix + ".write(in, json);");
+                line(source, "    JsonObject_" + suffix + ".JSON_OBJECT_" + suffix + ".write(in, json);");
             } else if (codec instanceof ListCodec list) {
                 line(source, "    if (json.isReference(in) && json.replayReference(in, (value, out) -> " + method + "Value(value, out))) return;");
                 line(source, "    " + method + "Value(in, json);");
@@ -851,7 +935,8 @@ final class GeneratedSourceWriter {
                 line(source, "    boolean seen = false;");
                 line(source, "    for (String field : json.objectFields(in)) {");
                 line(source, "      if (field.equals(\"name\")) {");
-                line(source, "        json.writeEnumName(in, JSON_ENUM_" + suffix + ", JSON_ENUM_BYTES_" + suffix + ");");
+                line(source, "        json.writeEnumName(in, JsonEnum_" + suffix + ".JSON_ENUM_" + suffix
+                        + ", JsonEnum_" + suffix + ".JSON_ENUM_BYTES_" + suffix + ");");
                 line(source, "        seen = true;");
                 line(source, "      } else json.skipValue(in);");
                 line(source, "    }");

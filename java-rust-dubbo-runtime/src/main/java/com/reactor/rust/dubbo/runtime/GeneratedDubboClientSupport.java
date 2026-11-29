@@ -126,6 +126,24 @@ public abstract class GeneratedDubboClientSupport {
 
     private <E> List<E> directJsonList(NativeResponse response,
             NativeResponseDecoder<E> itemDecoder, Hessian2JsonWriter itemWriter) {
+        return directJsonList(response, itemDecoder, itemWriter, null);
+    }
+
+    protected final <E> List<E> invokeNativeJsonList(int methodId, DubboCallBuffer call, int methodTimeoutMs,
+            NativeResponseDecoder<E> decoder, Hessian2JsonWriter writer, NativeJsonSchema schema) {
+        NativeResponsePolicy.requireCurrent();
+        return directJsonList(invoke(methodId, call, methodTimeoutMs), decoder, writer, schema);
+    }
+
+    protected final <E> List<E> invokeIntNativeJsonList(int methodId, int value, int methodTimeoutMs,
+            NativeResponseDecoder<E> decoder, Hessian2JsonWriter writer, NativeJsonSchema schema) {
+        NativeResponsePolicy.requireCurrent();
+        return directJsonList(NativeDubboBridge.invokeInt(clientId, methodId, value,
+                effectiveTimeout(methodTimeoutMs, timeoutMs)), decoder, writer, schema);
+    }
+
+    private <E> List<E> directJsonList(NativeResponse response,
+            NativeResponseDecoder<E> itemDecoder, Hessian2JsonWriter itemWriter, NativeJsonSchema schema) {
         Hessian2Input input = null;
         boolean transferred = false;
         try {
@@ -133,8 +151,10 @@ public abstract class GeneratedDubboClientSupport {
             responseInput(response, input);
             int flag = requireValueResponse(input);
             if (isNullResponse(flag) || input.readNull()) return null;
-            List<E> result = DirectJsonResults.open(input, itemDecoder, itemWriter, response::close,
-                    flag == RESPONSE_VALUE_WITH_ATTACHMENTS);
+            List<E> result = schema == null
+                    ? DirectJsonResults.open(input, itemDecoder, itemWriter, response::close, flag == RESPONSE_VALUE_WITH_ATTACHMENTS)
+                    : DirectJsonResults.openNative(input, itemDecoder, itemWriter, response,
+                            flag == RESPONSE_VALUE_WITH_ATTACHMENTS, schema, maxCollectionItems);
             transferred = true;
             return result;
         } finally {

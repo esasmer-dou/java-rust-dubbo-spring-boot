@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.2 - 2026-11-29
+
+- Keep provider-only applications (`spring.main.web-application-type=none`) alive
+  while the native provider serves by holding one parked non-daemon keep-alive thread
+  in `RustDubboLifecycle` (native business workers attach as daemon threads).
+- Publish generated codec, direct JSON ownership and native request updates aligned
+  with `rust-java-rest` `4.10.1` and freshly built Windows x64, Linux x64 and macOS
+  ARM64 natives from source revision `adee462ec17a58e9dc7fbbc1b197b8c0d0e2133f`
+  (build `46240113815`). Native ABI `3` and existing JNI signatures are unchanged.
+- Write Hessian CESU-8 surrogate pairs as valid UTF-8 in native scalar JSON lists.
+- Keep `-Areactor.dubbo.nativeArguments` opt-in (`false` by default; no paired A/B
+  qualification yet).
+- Linux x64 EmaTech correctness passed on OpenJ9 21 (`-XX:-UseJITServer`): 363 tests
+  total, 350 passed, 13 skipped (8 allocation checks, 5 ABI-3 fixture checks),
+  0 failures/errors. Windows x64 and macOS ARM64 are compile-only for this release.
+
 ## 0.8.3
 
 - Fix concurrent packaged JNI installation in a shared home. Reuse the

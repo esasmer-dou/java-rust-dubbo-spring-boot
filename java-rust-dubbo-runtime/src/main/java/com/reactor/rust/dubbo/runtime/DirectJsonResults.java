@@ -25,6 +25,19 @@ public final class DirectJsonResults {
 
     static <E> List<E> open(Hessian2Input input, NativeResponseDecoder<E> decoder,
             Hessian2JsonWriter writer, Runnable releaseAction, boolean attachments, DirectJsonWriterPool pool) {
+        return open(input, decoder, writer, releaseAction, attachments, pool, null);
+    }
+
+    static <E> List<E> openNative(Hessian2Input input, NativeResponseDecoder<E> decoder,
+            Hessian2JsonWriter writer, NativeResponse response, boolean attachments,
+            NativeJsonSchema schema, int maxItems) {
+        return open(input, decoder, writer, response::close, attachments, null,
+                new NativeProjection(response, schema, maxItems));
+    }
+
+    private static <E> List<E> open(Hessian2Input input, NativeResponseDecoder<E> decoder,
+            Hessian2JsonWriter writer, Runnable releaseAction, boolean attachments, DirectJsonWriterPool pool,
+            NativeProjection projection) {
         Objects.requireNonNull(input, "input");
         Objects.requireNonNull(releaseAction, "releaseAction");
         NativeStreamingResultList.LeakGuard lease = new NativeStreamingResultList.LeakGuard(releaseAction);
@@ -35,7 +48,7 @@ public final class DirectJsonResults {
             Objects.requireNonNull(decoder, "decoder");
             Hessian2JsonInput.Root root = (pool == null ? DirectJsonWriterPool.global() : pool).readRoot(input);
             input.jsonListRoot(root.typeName());
-            Result<E> result = new Result<>(input, root, decoder, writer, lease, attachments, pool);
+            Result<E> result = new Result<>(input, root, decoder, writer, lease, attachments, pool, projection);
             transferred = true;
             return result;
         } catch (RuntimeException | Error error) {
@@ -79,13 +92,14 @@ public final class DirectJsonResults {
         private final Hessian2JsonInput.Root root;
         private final DirectJsonWriterPool pool;
         private final boolean attachments;
+        private final NativeProjection projection;
         private final AtomicInteger state = new AtomicInteger();
         private BufferOutput bufferOutput;
         private int requiredLength;
 
         private Result(Hessian2Input input, Hessian2JsonInput.Root root, NativeResponseDecoder<E> decoder,
                 Hessian2JsonWriter writer, NativeStreamingResultList.LeakGuard release,
-                boolean attachments, DirectJsonWriterPool pool) {
+                boolean attachments, DirectJsonWriterPool pool, NativeProjection projection) {
             // This result is the sole lease/Cleaner owner in BOTH consumption modes.
             super(input, root.size(), decoder, release);
             this.input = input;
@@ -93,6 +107,7 @@ public final class DirectJsonResults {
             this.pool = pool;
             this.writer = writer;
             this.attachments = attachments;
+            this.projection = projection;
         }
 
         @Override public int size() { selectDtoMode(); return super.size(); }
@@ -111,6 +126,7 @@ public final class DirectJsonResults {
             Throwable failure = null;
             try {
                 Objects.requireNonNull(output, "output");
+                if (projection != null) return projection.write(output);
                 out = acquire(pool, input, output);
                 writeJson(out);
                 return out.bytesWritten();
@@ -139,6 +155,11 @@ public final class DirectJsonResults {
                 int capacity = output.limit() - offset;
                 if (previous == BUFFER_RETRY && capacity < requiredLength) {
                     throw new IllegalArgumentException("Direct JSON retry requires at least " + requiredLength + " writable body bytes");
+                }
+                if (projection != null) {
+                    int length = projection.write(output, offset);
+                    if (length < 0) { requiredLength = -length; retain = true; }
+                    return length;
                 }
                 if (bufferOutput == null) bufferOutput = new BufferOutput();
                 bufferOutput.attach(output, offset);
@@ -212,6 +233,56 @@ public final class DirectJsonResults {
                 if (current == CLOSED) return;
                 if (current == DTO) { super.close(); return; }
                 if (state.compareAndSet(current, CLOSED)) { super.close(); return; }
+            }
+        }
+    }
+
+    private record NativeProjection(NativeResponse response, NativeJsonSchema schema, int maxItems) {
+        private DirectJsonWriterPool pool() {
+            DirectJsonWriterPool pool = DirectJsonWriterPool.global();
+            if (response.bodyLength() > pool.scanLimit) throw new DubboCodecException("Native JSON wire scan budget exceeded");
+            return pool;
+        }
+
+        int write(ByteBuffer output, int offset) {
+            DirectJsonWriterPool pool = pool();
+            int slot = pool.claim();
+            try { return response.writeJsonList(output, offset, schema, maxItems, (int) pool.outputLimit); }
+            finally { pool.release(slot); }
+        }
+
+        long write(OutputStream output) throws IOException {
+            DirectJsonWriterPool pool = pool();
+            int slot = pool.claim();
+            try {
+                DirectJsonWriterPool.NativeOutput scratch = pool.nativeOutput(slot);
+                if (response.bodyLength() > DirectJsonWriterPool.NativeOutput.PREFIX_BYTES) {
+                    return writeOwned(output, (int) pool.outputLimit, scratch);
+                }
+                ByteBuffer prefix = scratch.prefix();
+                int length = response.writeJsonList(prefix, 0, schema, maxItems, (int) pool.outputLimit);
+                if (length >= 0) {
+                    prefix.get(0, scratch.chunk, 0, length);
+                    output.write(scratch.chunk, 0, length);
+                    return length;
+                }
+                // Escaping may expand a small wire body. Never publish an incomplete prefix.
+                return writeOwned(output, (int) pool.outputLimit, scratch);
+            } finally { pool.release(slot); }
+        }
+
+        private long writeOwned(OutputStream output, int maxOutput,
+                DirectJsonWriterPool.NativeOutput scratch) throws IOException {
+            try (NativeResponse json = response.projectJsonList(schema, maxItems, maxOutput)) {
+                ByteBuffer bytes = json.body();
+                int length = bytes.remaining();
+                byte[] chunk = scratch.ownedChunk(length);
+                while (bytes.hasRemaining()) {
+                    int count = Math.min(bytes.remaining(), chunk.length);
+                    bytes.get(chunk, 0, count);
+                    output.write(chunk, 0, count);
+                }
+                return length;
             }
         }
     }

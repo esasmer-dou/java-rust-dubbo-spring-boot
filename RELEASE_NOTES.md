@@ -1,3 +1,42 @@
+# 0.9.2
+
+Release date: November 29, 2026. Linux x64 correctness passed on EmaTech (OpenJ9 21,
+`-XX:-UseJITServer`); Windows x64 and macOS ARM64 runtime behavior was not verified for
+this release.
+
+Align all ten supported production modules, parent POM, processor, enhancer, REST adapter
+and native JARs to `0.9.2`, then regenerate clients. The optional REST adapter targets
+`com.reactor:rust-java-rest:4.10.1`. Native ABI `3` and existing Java/JNI signatures are
+unchanged; JNI remains the primary bridge.
+
+## Changes
+
+- **Provider-only application keep-alive:** `RustDubboLifecycle` holds one parked
+  non-daemon thread while the native provider serves and releases it on `stop()` or
+  failed consumer startup check, preventing `spring.main.web-application-type=none`
+  applications from exiting immediately after startup (native business workers attach as
+  daemon threads).
+- **Codec & direct JSON updates:** Includes the generated codec, direct JSON ownership
+  and native request updates, plus valid UTF-8 output for Hessian CESU-8 surrogate pairs
+  in native scalar JSON lists.
+- **Opt-in native arguments:** `-Areactor.dubbo.nativeArguments=true` stays opt-in
+  (`false` by default) because it has no paired A/B performance qualification yet.
+- **Historical `R-P05-HTTP-001` note:** Re-measurement under the concurrent paired
+  EmaTech gate on November 28, 2026 did not reproduce the historical small-HTTP
+  regression.
+
+## Provenance & Verification
+
+Native binaries and SBOMs were built from source revision
+`adee462ec17a58e9dc7fbbc1b197b8c0d0e2133f` (release workflow run `46240113815`). Linux retains the GLIBC 2.17
+minimum floor. The Linux x64 EmaTech verification gate completed `2026-11-29T09:39Z` with
+Linux native SHA-256 `bf7833697a5bc7beffaa20d9af0d5e2748aae9b20d75068e8835d8869d73c071` and evidence archive SHA-256 `5ea62fc7c8692e64e56ecc1ea5e44a7b1f86b358944d16772be6fc27bccfe750`:
+363 tests total (runtime 225, codegen 84, integration 20, interop 15, starter 9,
+rest-adapter 8, apache-compat 1, packaging 1), 350 passed, 13 skipped, 0 failures,
+0 errors. This correctness gate is not a cross-platform or all-default performance claim.
+
+---
+
 # 0.8.3
 
 Fixes concurrent extraction of the packaged JNI library when multiple JVMs

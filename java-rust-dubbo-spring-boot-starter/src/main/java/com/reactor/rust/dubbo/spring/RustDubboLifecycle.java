@@ -9,6 +9,7 @@ final class RustDubboLifecycle implements SmartLifecycle {
     private final GeneratedModuleCoordinator coordinator;
     private final DubboProviderRegistry providers;
     private final RustDubboProperties properties;
+    private final ProviderKeepAlive keepAlive = new ProviderKeepAlive();
     private volatile boolean running;
 
     RustDubboLifecycle(NativeDubboRuntime runtime, GeneratedModuleCoordinator coordinator,
@@ -29,18 +30,29 @@ final class RustDubboLifecycle implements SmartLifecycle {
                     provider.getBusinessWorkers(), provider.getQueueCapacity(),
                     provider.getMaxPayloadBytes(), provider.getRequestTimeoutMs(),
                     provider.getDrainTimeoutMs(), providers);
+            keepAlive.start();
         }
         RustDubboProperties.Consumer consumer = properties.getConsumer();
         if (consumer.isStartupCheck()) {
-            runtime.awaitClientsReady(consumer.getStartupTimeoutMs());
+            try {
+                runtime.awaitClientsReady(consumer.getStartupTimeoutMs());
+            } catch (RuntimeException | Error failure) {
+                // A failed start must not leave the keep-alive thread pinning a dead JVM.
+                keepAlive.stop();
+                throw failure;
+            }
         }
         running = true;
     }
 
     @Override
     public void stop() {
-        runtime.close();
-        running = false;
+        try {
+            runtime.close();
+        } finally {
+            keepAlive.stop();
+            running = false;
+        }
     }
 
     @Override
