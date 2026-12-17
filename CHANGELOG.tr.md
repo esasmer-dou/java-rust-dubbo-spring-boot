@@ -1,6 +1,23 @@
 # Değişiklik Kaydı
 
-## 0.9.2 - 2026-11-29
+## 0.15.0 - 2026-12-17
+
+- `BigDecimal`, `LocalDate`, `LocalTime`, `LocalDateTime`, enum ve UTF-8 metinler için
+  önceden kodlanmış sınıf tanımları ve yeniden kullanılabilir karakter çözümleme
+  tamponları eklendi (zengin DTO işlem hacmi +%6,58, CPU/istek -%6,11, medyan gecikme
+  -%6,02, tepe RSS -3,93 MiB).
+- Native JSON liste projeksiyonlarında kompakt yanıt üst verisi sorgulamasıyla tembel
+  akış eklendi; gereksiz doğrudan tampon ve çözücü tahsisleri kaldırıldı (+%3,51 işlem
+  hacmi, -%3,44 CPU/istek, -7,36 MiB tepe RSS).
+- 0.10.0–0.15.0 arası kümülatif dahili performans iyileştirmeleri dahil edildi: şeritli
+  bekleyen yanıt tabloları, kapasite rezervasyonu sertleştirilmiş havuzlu aktarım
+  tamponları, önbellekli DTO metot planları, ASCII hızlı yolları ve tek-JNI senkron çağrı.
+- Desteklenen on üretim modülü, parent POM, isteğe bağlı REST adaptörü (`rust-java-rest`
+  `4.16.0`) ve `25abc562b07d6301aec0cd56423a8d0e2b698c18` kaynak revizyonundan (derleme `49965791122`)
+  üretilen Windows x64, Linux x64 (GLIBC 2.17+) ve macOS ARM64 native dosyaları `0.15.0`
+  sürümüne hizalandı. Native ABI `3` ve mevcut Java/JNI imzaları değişmedi.
+
+0.9.2 - 2026-11-29
 
 - Yalnız provider olan uygulamalar (`spring.main.web-application-type=none`), native
   provider hizmet verirken `RustDubboLifecycle` içinde park edilmiş tek bir non-daemon

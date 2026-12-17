@@ -59,6 +59,7 @@ jobs:
             java-rust-dubbo-annotations
             java-rust-dubbo-apache-compat-annotations
             java-rust-dubbo-runtime
+            java-rust-dubbo-rest-adapter
             java-rust-dubbo-native-windows-x64
             java-rust-dubbo-native-linux-x64
             java-rust-dubbo-native-macos-aarch64
@@ -85,6 +86,17 @@ jobs:
             echo "Partial Maven release detected: $published/${#artifacts[@]} artifacts exist"
             exit 1
           fi
+      - name: Checkout aligned rust-java-rest
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: esasmer-dou/rust-java-rest
+          ref: v4.16.0
+          path: rust-java-rest-dependency
+      - name: Install aligned rust-java-rest locally
+        # The optional REST adapter compiles against rust-java-rest (provided scope).
+        run: |
+          mvn -B -ntp -f rust-java-rest-dependency/pom.xml -DskipTests install
+          rm -rf rust-java-rest-dependency
       - name: Build and publish Maven artifacts
         if: steps.maven-release.outputs.published != 'true'
         env:

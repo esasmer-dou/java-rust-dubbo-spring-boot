@@ -1,3 +1,38 @@
+# 0.15.0
+
+Yayın tarihi: 17 Aralık 2026.
+
+Tüm açık API sözleşmelerini, iş mantığı sınırlarını ve Native ABI `3` uyumluluğunu
+koruyarak `0.10.0`–`0.15.0` arası tüm dahili çalışma zamanı, codec ve Rust aktarım
+iyileştirmelerini sunan **java-rust-dubbo-spring-boot** performans sürümüdür.
+
+## Öne Çıkanlar
+
+- **Kanonik Tarih, Ondalık ve Enum Kodlayıcıları:** Önceden kodlanmış sınıf tanımları ve
+  yeniden kullanılabilir UTF-8 çözümleme tamponları ile zengin DTO işlem hacmi +%6,58
+  arttı; CPU/istek -%6,11, medyan gecikme -%6,02 ve tepe RSS -3,93 MiB azaldı.
+- **Tembel Native JSON Akışı:** Native JSON liste projeksiyonlarında kompakt yanıt üst
+  verisi sorgulaması eklenerek gereksiz doğrudan tampon ve çözücü tahsisleri kaldırıldı
+  (+%3,51 işlem hacmi, -%3,44 CPU/istek, -7,36 MiB tepe RSS).
+- **Native Aktarım ve Çalışma Zamanı Verimliliği:** Şeritli bekleyen yanıt tabloları,
+  önbellekli DTO çağrı planları, ASCII hızlı metin yolları, tek-JNI senkron çağrı ve
+  kapasite rezervasyonu sertleştirilmiş havuzlu aktarım tamponları dahildir.
+- **Ekosistem Hizalaması:** Desteklenen on üretim modülünü, parent POM'u, processor,
+  enhancer, REST adaptörü (`com.reactor:rust-java-rest:4.16.0`) ve native JAR'ları
+  `0.15.0` sürümüne hizalayıp istemcileri yeniden üretin. `java-rust-dubbo` `0.16.0`,
+  `java-rust-cache` `0.16.0` ve `java-rust-glowroot-agent` `0.10.0` ile
+  uyumludur.
+
+## Provenance ve Doğrulama
+
+Windows x64, Linux x64 (GLIBC 2.17+) ve macOS ARM64 native dosyaları ile SBOM'lar
+`25abc562b07d6301aec0cd56423a8d0e2b698c18` kaynak revizyonundan (`49965791122` yayın çalışması) üretildi; platformlar
+arası paketleme testleri, canlı Apache Dubbo 3.3.0-beta.4 tel uyumluluk testleri, Docker
+Compose RPC burst testi (10.000 istek, 0 hata) ve WSL2 IBM Semeru OpenJ9 21 eşli A/B
+doğrulamalarından geçti.
+
+---
+
 # 0.9.2
 
 Yayın tarihi: 29 Kasım 2026. Linux x64 doğruluk kabulü EmaTech üzerinde geçti

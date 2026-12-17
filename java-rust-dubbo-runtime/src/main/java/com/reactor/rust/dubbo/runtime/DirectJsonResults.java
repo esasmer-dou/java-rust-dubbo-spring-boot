@@ -35,6 +35,30 @@ public final class DirectJsonResults {
                 new NativeProjection(response, schema, maxItems));
     }
 
+    /**
+     * Zero-Hessian2Input fast path for nativeJson=true when nativeResponseMeta has already
+     * validated status 20 and a non-null list header. Defers DirectByteBuffer exposure and
+     * Hessian2Input creation unless the caller switches to DTO/List consumption mode.
+     */
+    static <E> List<E> openLazyNative(NativeResponse response, NativeResponseDecoder<E> decoder,
+            NativeJsonSchema schema, int maxItems) {
+        Objects.requireNonNull(response, "response");
+        NativeStreamingResultList.LeakGuard lease = new NativeStreamingResultList.LeakGuard(response::close);
+        boolean transferred = false;
+        try {
+            Objects.requireNonNull(decoder, "decoder");
+            Objects.requireNonNull(schema, "schema");
+            LazyNativeResult<E> result = new LazyNativeResult<>(
+                    response, decoder, new NativeProjection(response, schema, maxItems), lease, maxItems);
+            transferred = true;
+            return result;
+        } finally {
+            if (!transferred) {
+                lease.release(false);
+            }
+        }
+    }
+
     private static <E> List<E> open(Hessian2Input input, NativeResponseDecoder<E> decoder,
             Hessian2JsonWriter writer, Runnable releaseAction, boolean attachments, DirectJsonWriterPool pool,
             NativeProjection projection) {
@@ -233,6 +257,138 @@ public final class DirectJsonResults {
                 if (current == CLOSED) return;
                 if (current == DTO) { super.close(); return; }
                 if (state.compareAndSet(current, CLOSED)) { super.close(); return; }
+            }
+        }
+    }
+
+    private static final class LazyNativeResult<E> extends java.util.AbstractList<E>
+            implements DubboStreamingResult<E>, DubboDirectJsonStream {
+        private static final int READY = 0, DTO = 1, DIRECT = 2, CLOSED = 3, BUFFER_RETRY = 4;
+        private final NativeResponse response;
+        private final NativeResponseDecoder<E> decoder;
+        private final NativeProjection projection;
+        private final NativeStreamingResultList.LeakGuard leakGuard;
+        private final java.lang.ref.Cleaner.Cleanable cleanable;
+        private final int maxItems;
+        private final AtomicInteger state = new AtomicInteger();
+        private NativeStreamingResultList<E> dtoDelegate;
+        private int requiredLength;
+
+        private LazyNativeResult(NativeResponse response, NativeResponseDecoder<E> decoder,
+                NativeProjection projection, NativeStreamingResultList.LeakGuard lease, int maxItems) {
+            this.response = response;
+            this.decoder = decoder;
+            this.projection = projection;
+            this.leakGuard = lease;
+            this.maxItems = maxItems;
+            this.cleanable = NativeStreamingResultList.registerCleaner(this, lease);
+        }
+
+        private synchronized NativeStreamingResultList<E> selectDtoMode() {
+            if (!state.compareAndSet(READY, DTO) && state.get() != DTO) {
+                throw new IllegalStateException(
+                        "Direct JSON consumption and ordinary List/DTO consumption are mutually exclusive");
+            }
+            if (dtoDelegate == null) {
+                Hessian2Input input = new Hessian2Input();
+                boolean opened = false;
+                try {
+                    response.attachTo(input, maxItems);
+                    GeneratedDubboClientSupport.requireValueResponse(input);
+                    int size = input.readListStart();
+                    dtoDelegate = new NativeStreamingResultList<>(input, size, decoder, () -> release());
+                    opened = true;
+                } finally {
+                    if (!opened) {
+                        try { input.detach(); } finally { release(); }
+                    }
+                }
+            }
+            return dtoDelegate;
+        }
+
+        @Override public int size() { return selectDtoMode().size(); }
+        @Override public E get(int index) { return selectDtoMode().get(index); }
+        @Override public Iterator<E> streamingIterator() { return selectDtoMode().streamingIterator(); }
+
+        @Override
+        public long writeTo(OutputStream output) throws IOException {
+            if (!state.compareAndSet(READY, DIRECT)) {
+                throw new IllegalStateException(
+                        "Direct JSON is one-pass and unavailable after List/DTO consumption or close");
+            }
+            try {
+                Objects.requireNonNull(output, "output");
+                return projection.write(output);
+            } finally {
+                state.set(CLOSED);
+                release();
+            }
+        }
+
+        @Override
+        public int writeTo(ByteBuffer output, int offset) {
+            int previous = state.get();
+            if ((previous != READY && previous != BUFFER_RETRY) || !state.compareAndSet(previous, DIRECT)) {
+                throw new IllegalStateException("Direct JSON buffer consumption is unavailable or active");
+            }
+            boolean retain = false;
+            try {
+                Objects.requireNonNull(output, "output");
+                if (output.isReadOnly() || offset < 0 || offset > output.limit()) {
+                    throw new IllegalArgumentException(
+                            "Direct JSON requires a writable buffer and offset within its limit");
+                }
+                int capacity = output.limit() - offset;
+                if (previous == BUFFER_RETRY && capacity < requiredLength) {
+                    throw new IllegalArgumentException(
+                            "Direct JSON retry requires at least " + requiredLength + " writable body bytes");
+                }
+                int length = projection.write(output, offset);
+                if (length < 0) {
+                    requiredLength = -length;
+                    retain = true;
+                }
+                return length;
+            } finally {
+                if (retain) {
+                    state.set(BUFFER_RETRY);
+                } else {
+                    state.set(CLOSED);
+                    release();
+                }
+            }
+        }
+
+        private void release() {
+            try {
+                leakGuard.release(false);
+            } finally {
+                cleanable.clean();
+            }
+        }
+
+        @Override
+        public void close() {
+            for (;;) {
+                int current = state.get();
+                if (current == DIRECT) {
+                    throw new IllegalStateException("Cannot close direct JSON result while writeTo is active");
+                }
+                if (current == CLOSED) return;
+                if (current == DTO) {
+                    NativeStreamingResultList<E> delegate;
+                    synchronized (this) {
+                        delegate = dtoDelegate;
+                    }
+                    if (delegate != null) delegate.close();
+                    else release();
+                    return;
+                }
+                if (state.compareAndSet(current, CLOSED)) {
+                    release();
+                    return;
+                }
             }
         }
     }

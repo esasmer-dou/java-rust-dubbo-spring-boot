@@ -48,7 +48,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: esasmer-dou/rust-java-rest
-          ref: v4.10.1
+          ref: v4.16.0
           path: rust-java-rest-dependency
       - name: Install aligned rust-java-rest locally
         # The optional REST adapter compiles against rust-java-rest (provided scope).
@@ -100,7 +100,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: esasmer-dou/rust-java-rest
-          ref: v4.10.1
+          ref: v4.16.0
           path: rust-java-rest-dependency
       - name: Install aligned rust-java-rest locally
         # The optional REST adapter compiles against rust-java-rest (provided scope).
@@ -181,7 +181,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: esasmer-dou/rust-java-rest
-          ref: v4.10.1
+          ref: v4.16.0
           path: rust-java-rest-dependency
       - name: Install aligned rust-java-rest locally
         # The optional REST adapter compiles against rust-java-rest (provided scope).

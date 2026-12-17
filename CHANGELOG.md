@@ -1,6 +1,23 @@
 # Changelog
 
-## 0.9.2 - 2026-11-29
+## 0.15.0 - 2026-12-17
+
+- Optimized typed Hessian2 canonical codecs for `BigDecimal`, `LocalDate`, `LocalTime`,
+  `LocalDateTime`, enums, and UTF-8 strings with pre-encoded class definitions and
+  reusable character decoding buffers (+6.58% rich DTO throughput, -6.11% CPU/req,
+  -6.02% median latency, -3.93 MiB peak RSS).
+- Added lazy native JSON streaming metadata inspection for native JSON list projections,
+  eliminating unnecessary direct buffer and decoder allocations (+3.51% throughput,
+  -3.44% CPU/req, -7.36 MiB peak RSS).
+- Included cumulative 0.10.0–0.15.0 internal runtime and native transport optimizations:
+  striped pending response tables, pooled wire/response buffers with hardened capacity
+  reservation, cached DTO method plans, ASCII fast paths, and single-JNI sync invocation.
+- Aligned all ten supported production modules, parent POM, optional REST adapter
+  (`rust-java-rest` `4.16.0`), and freshly built Windows x64, Linux x64
+  (GLIBC 2.17+), and macOS ARM64 binaries from source revision `25abc562b07d6301aec0cd56423a8d0e2b698c18`
+  (build `49965791122`). Native ABI `3` and existing Java/JNI signatures are unchanged.
+
+0.9.2 - 2026-11-29
 
 - Keep provider-only applications (`spring.main.web-application-type=none`) alive
   while the native provider serves by holding one parked non-daemon keep-alive thread

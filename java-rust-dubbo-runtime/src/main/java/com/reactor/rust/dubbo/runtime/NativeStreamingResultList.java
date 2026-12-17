@@ -212,6 +212,10 @@ class NativeStreamingResultList<E> extends AbstractList<E>
         }
     }
 
+    static Cleaner.Cleanable registerCleaner(Object owner, LeakGuard guard) {
+        return Cleanup.CLEANER.register(owner, guard);
+    }
+
     static long leakedResultCount() {
         return LeakCounters.LEAKED_RESULTS.sum();
     }

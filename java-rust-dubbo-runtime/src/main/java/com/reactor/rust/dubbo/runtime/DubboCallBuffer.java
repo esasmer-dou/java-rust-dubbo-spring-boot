@@ -3,14 +3,21 @@ package com.reactor.rust.dubbo.runtime;
 import java.nio.ByteBuffer;
 
 public final class DubboCallBuffer implements AutoCloseable {
+    private static final int MIN_INLINE_RESPONSE_BYTES = 4096;
+
     private final DubboCallBufferPool owner;
     private final Hessian2Output output = new Hessian2Output();
     private final Hessian2Input input = new Hessian2Input();
+    private final int initialBytes;
     private ByteBuffer request;
+    private ByteBuffer response;
+    private NativeResponse inlineResponse;
+    private boolean inlineResponseInUse;
     private boolean leased;
 
     DubboCallBuffer(DubboCallBufferPool owner, int initialBytes) {
         this.owner = owner;
+        this.initialBytes = initialBytes;
         request = ByteBuffer.allocateDirect(initialBytes);
     }
 
@@ -33,6 +40,31 @@ public final class DubboCallBuffer implements AutoCloseable {
         return input;
     }
 
+    ByteBuffer tryAcquireInlineResponseBuffer() {
+        ensureLeased();
+        if (inlineResponseInUse) {
+            return null;
+        }
+        ByteBuffer existing = response;
+        if (existing == null) {
+            existing = ByteBuffer.allocateDirect(Math.max(initialBytes, MIN_INLINE_RESPONSE_BYTES));
+            response = existing;
+            inlineResponse = NativeResponse.reusableInline(this, existing);
+        }
+        return existing;
+    }
+
+    NativeResponse openInlineResponse(int status, int length) {
+        ensureLeased();
+        inlineResponseInUse = true;
+        inlineResponse.resetInline(status, length);
+        return inlineResponse;
+    }
+
+    void releaseInlineResponse() {
+        inlineResponseInUse = false;
+    }
+
     ByteBuffer requestBuffer() {
         ensureLeased();
         request = output.buffer();
@@ -53,6 +85,10 @@ public final class DubboCallBuffer implements AutoCloseable {
         if (leased) {
             input.detach();
             output.detach();
+            if (inlineResponse != null) {
+                inlineResponse.forceCloseInline();
+            }
+            inlineResponseInUse = false;
             leased = false;
             owner.release(this);
         }
