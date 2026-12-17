@@ -4,14 +4,62 @@ import java.nio.ByteBuffer;
 
 public final class NativeResponse implements AutoCloseable {
     private long handle;
-    private final int status;
-    private final ByteBuffer body;
+    private int status;
+    private ByteBuffer body;
+    private final boolean inline;
+    private final DubboCallBuffer inlineOwner;
+    private int inlineLength;
+    private boolean inlineOpen;
+    private final int lazyLength;
+    private final int fastKind;
 
     NativeResponse(long handle, int status, ByteBuffer body) {
         this.handle = handle;
         this.status = status;
         // JNI transfers this private buffer descriptor; only borrowed read-only views escape.
         this.body = body;
+        this.inline = false;
+        this.inlineOwner = null;
+        this.lazyLength = body.remaining();
+        this.fastKind = 0;
+    }
+
+    NativeResponse(long handle, int status, int bodyLength, int fastKind) {
+        this.handle = handle;
+        this.status = status;
+        this.body = null;
+        this.inline = false;
+        this.inlineOwner = null;
+        this.lazyLength = bodyLength;
+        this.fastKind = fastKind;
+    }
+
+    static NativeResponse reusableInline(DubboCallBuffer owner, ByteBuffer buffer) {
+        return new NativeResponse(owner, buffer);
+    }
+
+    private NativeResponse(DubboCallBuffer owner, ByteBuffer buffer) {
+        this.handle = 0L;
+        this.status = 0;
+        this.body = buffer;
+        this.inline = true;
+        this.inlineOwner = owner;
+        this.lazyLength = 0;
+        this.fastKind = 0;
+    }
+
+    int fastKind() {
+        return fastKind;
+    }
+
+    void resetInline(int status, int length) {
+        this.status = status;
+        this.inlineLength = length;
+        this.inlineOpen = true;
+    }
+
+    void forceCloseInline() {
+        this.inlineOpen = false;
     }
 
     public int status() {
@@ -20,12 +68,27 @@ public final class NativeResponse implements AutoCloseable {
 
     public ByteBuffer body() {
         ensureOpen();
-        return body.asReadOnlyBuffer();
+        if (inline) {
+            return body.duplicate().position(0).limit(inlineLength).asReadOnlyBuffer();
+        }
+        return ensureBody().asReadOnlyBuffer();
     }
 
     int bodyLength() {
         ensureOpen();
-        return body.remaining();
+        if (inline) {
+            return inlineLength;
+        }
+        return body != null ? body.remaining() : lazyLength;
+    }
+
+    private ByteBuffer ensureBody() {
+        ByteBuffer current = body;
+        if (current == null) {
+            current = NativeDubboBridge.fetchResponseBuffer(handle);
+            body = current;
+        }
+        return current;
     }
 
     /**
@@ -71,12 +134,26 @@ public final class NativeResponse implements AutoCloseable {
 
     void attachTo(Hessian2Input input, int maxCollectionItems) {
         ensureOpen();
+        if (inline) {
+            input.attachDirect(body, inlineLength, maxCollectionItems);
+            return;
+        }
+        ByteBuffer current = ensureBody();
         // Hessian2Input creates its own cursor; intermediate public views are unnecessary.
-        input.attachReadOnly(body, body.capacity(), maxCollectionItems);
+        input.attachReadOnly(current, current.capacity(), maxCollectionItems);
     }
 
     @Override
     public void close() {
+        if (inline) {
+            if (inlineOpen) {
+                inlineOpen = false;
+                if (inlineOwner != null) {
+                    inlineOwner.releaseInlineResponse();
+                }
+            }
+            return;
+        }
         long value = handle;
         if (value != 0) {
             handle = 0;
@@ -85,7 +162,7 @@ public final class NativeResponse implements AutoCloseable {
     }
 
     private void ensureOpen() {
-        if (handle == 0) {
+        if (inline ? !inlineOpen : handle == 0) {
             throw new IllegalStateException("Native response is closed");
         }
     }

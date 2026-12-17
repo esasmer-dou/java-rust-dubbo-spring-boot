@@ -2,9 +2,9 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
   "version": 1,
-  "serialNumber": "urn:uuid:97cd3adb-b09b-4466-8e64-511235c8e932",
+  "serialNumber": "urn:uuid:f43be063-bbaf-41c7-a6e3-b08339a76ed9",
   "metadata": {
-    "timestamp": "2026-11-29T08:05:40.344517685Z",
+    "timestamp": "2026-12-17T03:24:31.734243173Z",
     "tools": [
       {
         "vendor": "CycloneDX",
@@ -14,23 +14,23 @@
     ],
     "component": {
       "type": "library",
-      "bom-ref": "path+file:///home/runner/work/java-rust-dubbo-spring-boot-source/java-rust-dubbo-spring-boot-source/rust-dubbo-native#0.9.2",
+      "bom-ref": "path+file:///home/runner/work/java-rust-dubbo-spring-boot-source/java-rust-dubbo-spring-boot-source/rust-dubbo-native#0.15.0",
       "name": "rust-dubbo-native",
-      "version": "0.9.2",
+      "version": "0.15.0",
       "scope": "required",
       "licenses": [
         {
           "expression": "Apache-2.0"
         }
       ],
-      "purl": "pkg:cargo/rust-dubbo-native@0.9.2?download_url=file://.",
+      "purl": "pkg:cargo/rust-dubbo-native@0.15.0?download_url=file://.",
       "components": [
         {
           "type": "library",
-          "bom-ref": "path+file:///home/runner/work/java-rust-dubbo-spring-boot-source/java-rust-dubbo-spring-boot-source/rust-dubbo-native#0.9.2 bin-target-0",
+          "bom-ref": "path+file:///home/runner/work/java-rust-dubbo-spring-boot-source/java-rust-dubbo-spring-boot-source/rust-dubbo-native#0.15.0 bin-target-0",
           "name": "rust_dubbo",
-          "version": "0.9.2",
-          "purl": "pkg:cargo/rust-dubbo-native@0.9.2?download_url=file://.#src/lib.rs"
+          "version": "0.15.0",
+          "purl": "pkg:cargo/rust-dubbo-native@0.15.0?download_url=file://.#src/lib.rs"
         }
       ]
     },
@@ -44,16 +44,16 @@
   "components": [
     {
       "type": "library",
-      "bom-ref": "path+file:///home/runner/work/java-rust-dubbo-spring-boot-source/java-rust-dubbo-spring-boot-source/rust-dubbo-core#0.9.2",
+      "bom-ref": "path+file:///home/runner/work/java-rust-dubbo-spring-boot-source/java-rust-dubbo-spring-boot-source/rust-dubbo-core#0.15.0",
       "name": "rust-dubbo-core",
-      "version": "0.9.2",
+      "version": "0.15.0",
       "scope": "required",
       "licenses": [
         {
           "expression": "Apache-2.0"
         }
       ],
-      "purl": "pkg:cargo/rust-dubbo-core@0.9.2?download_url=file://../rust-dubbo-core"
+      "purl": "pkg:cargo/rust-dubbo-core@0.15.0?download_url=file://../rust-dubbo-core"
     },
     {
       "type": "library",
@@ -1248,18 +1248,18 @@
   ],
   "dependencies": [
     {
-      "ref": "path+file:///home/runner/work/java-rust-dubbo-spring-boot-source/java-rust-dubbo-spring-boot-source/rust-dubbo-core#0.9.2",
+      "ref": "path+file:///home/runner/work/java-rust-dubbo-spring-boot-source/java-rust-dubbo-spring-boot-source/rust-dubbo-core#0.15.0",
       "dependsOn": [
         "registry+https://github.com/rust-lang/crates.io-index#bytes@1.12.1"
       ]
     },
     {
-      "ref": "path+file:///home/runner/work/java-rust-dubbo-spring-boot-source/java-rust-dubbo-spring-boot-source/rust-dubbo-native#0.9.2",
+      "ref": "path+file:///home/runner/work/java-rust-dubbo-spring-boot-source/java-rust-dubbo-spring-boot-source/rust-dubbo-native#0.15.0",
       "dependsOn": [
         "registry+https://github.com/rust-lang/crates.io-index#bytes@1.12.1",
         "registry+https://github.com/rust-lang/crates.io-index#crossbeam-channel@0.5.16",
         "registry+https://github.com/rust-lang/crates.io-index#jni@0.21.1",
-        "path+file:///home/runner/work/java-rust-dubbo-spring-boot-source/java-rust-dubbo-spring-boot-source/rust-dubbo-core#0.9.2",
+        "path+file:///home/runner/work/java-rust-dubbo-spring-boot-source/java-rust-dubbo-spring-boot-source/rust-dubbo-core#0.15.0",
         "registry+https://github.com/rust-lang/crates.io-index#tokio@1.53.1"
       ]
     },

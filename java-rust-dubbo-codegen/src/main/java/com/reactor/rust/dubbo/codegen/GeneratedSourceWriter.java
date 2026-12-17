@@ -429,33 +429,38 @@ final class GeneratedSourceWriter {
             line(source, "      com.reactor.rust.dubbo.runtime.Hessian2Input in = requestInput(request, requestLength);");
             line(source, "      try {");
             line(source, "        com.reactor.rust.dubbo.runtime.Hessian2Output out = responseOutput(responseHandle, response);");
-            line(source, "        switch (methodId) {");
+            line(source, "        return switch (methodId) {");
             for (RustDubboProcessor.MethodContract method : service.methods()) {
-                emitDispatchCase(source, method);
+                line(source, "          case " + method.id() + " -> dispatchMethod_" + method.id()
+                        + "(in, responseHandle, out);");
             }
             line(source, "          default -> throw new IllegalArgumentException(\"Unknown method id \" + methodId);");
-            line(source, "        }");
-            line(source, "        return out.position();");
+            line(source, "        };");
             line(source, "      } finally {");
             line(source, "        releaseCodecContext();");
             line(source, "      }");
             line(source, "    }");
+            for (RustDubboProcessor.MethodContract method : service.methods()) {
+                emitDispatchMethod(source, method);
+            }
             line(source, "  }");
             line(source, "");
         }
     }
 
-    private void emitDispatchCase(StringBuilder source, RustDubboProcessor.MethodContract method) {
+    private void emitDispatchMethod(StringBuilder source, RustDubboProcessor.MethodContract method) {
         ExecutableType signature = method.type();
-        line(source, "          case " + method.id() + " -> {");
+        line(source, "    private int dispatchMethod_" + method.id()
+                + "(com.reactor.rust.dubbo.runtime.Hessian2Input in, long responseHandle,"
+                + " com.reactor.rust.dubbo.runtime.Hessian2Output out) {");
         for (int index = 0; index < signature.getParameterTypes().size(); index++) {
             TypeMirror type = signature.getParameterTypes().get(index);
-            line(source, "            " + type + " arg" + index + " = "
+            line(source, "      " + type + " arg" + index + " = "
                     + codecs.readCall(type, "in") + ';');
         }
         String arguments = argumentNames(signature.getParameterTypes().size());
-        line(source, "            var observation = observation_" + method.id() + ";");
-        line(source, "            long startedAt = observation.start();");
+        line(source, "      var observation = observation_" + method.id() + ";");
+        line(source, "      long startedAt = observation.start();");
         if (isErasure(signature.getReturnType(), "java.util.concurrent.CompletableFuture")) {
             TypeMirror valueType;
             try {
@@ -463,125 +468,128 @@ final class GeneratedSourceWriter {
             } catch (IOException error) {
                 throw new IllegalStateException(error);
             }
-            line(source, "            " + signature.getReturnType() + " future;");
-            line(source, "            try {");
-            line(source, "              future = target." + method.name() + '(' + arguments + ");");
-            line(source, "            } catch (Exception exception) {");
-            line(source, "              observation.complete(startedAt, exception);");
-            line(source, "              return writeBusinessExceptionResponse(out, exception);");
-            line(source, "            }");
-            line(source, "            if (future == null) {");
-            line(source, "              observation.complete(startedAt, new IllegalStateException(\"Null provider future\"));");
-            line(source, "              com.reactor.rust.dubbo.runtime.NativeDubboBridge.failProviderResponse("
+            line(source, "      " + signature.getReturnType() + " future;");
+            line(source, "      try {");
+            line(source, "        future = target." + method.name() + '(' + arguments + ");");
+            line(source, "      } catch (Exception exception) {");
+            line(source, "        observation.complete(startedAt, exception);");
+            line(source, "        return writeBusinessExceptionResponse(out, exception);");
+            line(source, "      }");
+            line(source, "      if (future == null) {");
+            line(source, "        observation.complete(startedAt, new IllegalStateException(\"Null provider future\"));");
+            line(source, "        com.reactor.rust.dubbo.runtime.NativeDubboBridge.failProviderResponse("
                     + "responseHandle, \"Provider returned a null CompletableFuture\");");
-            line(source, "              return ASYNC_PENDING;");
-            line(source, "            }");
-            line(source, "            if (future.isDone()) {");
+            line(source, "        return ASYNC_PENDING;");
+            line(source, "      }");
+            line(source, "      if (future.isDone()) {");
             if (isErasure(valueType, "java.lang.Void")) {
-                line(source, "              try {");
-                line(source, "                future.join();");
-                line(source, "              } catch (RuntimeException exception) {");
-                line(source, "                observation.complete(startedAt, exception);");
-                line(source, "                return writeBusinessExceptionResponse(out, exception);");
-                line(source, "              }");
-                line(source, "              observation.complete(startedAt, null);");
-                line(source, "              out.writeInt("
+                line(source, "        try {");
+                line(source, "          future.join();");
+                line(source, "        } catch (RuntimeException exception) {");
+                line(source, "          observation.complete(startedAt, exception);");
+                line(source, "          return writeBusinessExceptionResponse(out, exception);");
+                line(source, "        }");
+                line(source, "        observation.complete(startedAt, null);");
+                line(source, "        out.writeInt("
                         + "com.reactor.rust.dubbo.runtime.GeneratedDubboClientSupport.RESPONSE_NULL_VALUE);");
             } else {
-                line(source, "              " + valueType + " value;");
-                line(source, "              try {");
-                line(source, "                value = future.join();");
-                line(source, "              } catch (RuntimeException exception) {");
-                line(source, "                observation.complete(startedAt, exception);");
-                line(source, "                return writeBusinessExceptionResponse(out, exception);");
-                line(source, "              }");
-                line(source, "              observation.complete(startedAt, null);");
-                line(source, "              if (value == null) {");
-                line(source, "                out.writeInt("
+                line(source, "        " + valueType + " value;");
+                line(source, "        try {");
+                line(source, "          value = future.join();");
+                line(source, "        } catch (RuntimeException exception) {");
+                line(source, "          observation.complete(startedAt, exception);");
+                line(source, "          return writeBusinessExceptionResponse(out, exception);");
+                line(source, "        }");
+                line(source, "        observation.complete(startedAt, null);");
+                line(source, "        if (value == null) {");
+                line(source, "          out.writeInt("
                         + "com.reactor.rust.dubbo.runtime.GeneratedDubboClientSupport.RESPONSE_NULL_VALUE);");
-                line(source, "              } else {");
-                line(source, "                out.writeInt("
+                line(source, "        } else {");
+                line(source, "          out.writeInt("
                         + "com.reactor.rust.dubbo.runtime.GeneratedDubboClientSupport.RESPONSE_VALUE);");
-                line(source, "                " + codecs.writeCall(valueType, "out", "value") + ';');
-                line(source, "              }");
+                line(source, "          " + codecs.writeCall(valueType, "out", "value") + ';');
+                line(source, "        }");
             }
-            line(source, "            } else {");
-            line(source, "              future.whenComplete((value, error) -> {");
-            line(source, "              observation.complete(startedAt, error);");
-            line(source, "              if (error != null) {");
-            line(source, "                completeBusinessExceptionResponse(responseHandle, error);");
-            line(source, "                return;");
-            line(source, "              }");
-            line(source, "              com.reactor.rust.dubbo.runtime.Hessian2Output asyncOut = "
-                    + "new com.reactor.rust.dubbo.runtime.Hessian2Output();");
-            line(source, "              try {");
-            line(source, "                asyncOut.attach(com.reactor.rust.dubbo.runtime.NativeDubboBridge."
+            line(source, "        return out.position();");
+            line(source, "      } else {");
+            line(source, "        future.whenComplete((value, error) -> {");
+            line(source, "          observation.complete(startedAt, error);");
+            line(source, "          if (error != null) {");
+            line(source, "            completeBusinessExceptionResponse(responseHandle, error);");
+            line(source, "            return;");
+            line(source, "          }");
+            line(source, "          com.reactor.rust.dubbo.runtime.Hessian2Output asyncOut = borrowAsyncOutput();");
+            line(source, "          try {");
+            line(source, "            asyncOut.attach(com.reactor.rust.dubbo.runtime.NativeDubboBridge."
                     + "growProviderResponse(responseHandle, 1), responseHandle);");
             if (isErasure(valueType, "java.lang.Void")) {
-                line(source, "                asyncOut.writeInt("
+                line(source, "            asyncOut.writeInt("
                         + "com.reactor.rust.dubbo.runtime.GeneratedDubboClientSupport.RESPONSE_NULL_VALUE);");
             } else {
-                line(source, "                if (value == null) {");
-                line(source, "                  asyncOut.writeInt("
+                line(source, "            if (value == null) {");
+                line(source, "              asyncOut.writeInt("
                         + "com.reactor.rust.dubbo.runtime.GeneratedDubboClientSupport.RESPONSE_NULL_VALUE);");
-                line(source, "                } else {");
-                line(source, "                  asyncOut.writeInt("
+                line(source, "            } else {");
+                line(source, "              asyncOut.writeInt("
                         + "com.reactor.rust.dubbo.runtime.GeneratedDubboClientSupport.RESPONSE_VALUE);");
-                line(source, "                  " + codecs.writeCall(valueType, "asyncOut", "value") + ';');
-                line(source, "                }");
+                line(source, "              " + codecs.writeCall(valueType, "asyncOut", "value") + ';');
+                line(source, "            }");
             }
-            line(source, "                com.reactor.rust.dubbo.runtime.NativeDubboBridge."
+            line(source, "            com.reactor.rust.dubbo.runtime.NativeDubboBridge."
                     + "completeProviderResponse(responseHandle, asyncOut.position());");
-            line(source, "              } catch (Throwable encodingError) {");
-            line(source, "                com.reactor.rust.dubbo.runtime.NativeDubboBridge."
+            line(source, "          } catch (Throwable encodingError) {");
+            line(source, "            com.reactor.rust.dubbo.runtime.NativeDubboBridge."
                     + "failProviderResponse(responseHandle, providerFailureMessage(encodingError));");
-            line(source, "              } finally {");
-            line(source, "                asyncOut.detach();");
-            line(source, "              }");
-            line(source, "              });");
-            line(source, "              return ASYNC_PENDING;");
-            line(source, "            }");
+            line(source, "          } finally {");
+            line(source, "            releaseAsyncOutput(asyncOut);");
+            line(source, "          }");
+            line(source, "        });");
+            line(source, "        return ASYNC_PENDING;");
+            line(source, "      }");
         } else if (signature.getReturnType().getKind() == TypeKind.VOID) {
-            line(source, "            try {");
-            line(source, "              target." + method.name() + '(' + arguments + ");");
-            line(source, "            } catch (Exception exception) {");
-            line(source, "              observation.complete(startedAt, exception);");
-            line(source, "              return writeBusinessExceptionResponse(out, exception);");
-            line(source, "            }");
-            line(source, "            observation.complete(startedAt, null);");
-            line(source, "            out.writeInt("
+            line(source, "      try {");
+            line(source, "        target." + method.name() + '(' + arguments + ");");
+            line(source, "      } catch (Exception exception) {");
+            line(source, "        observation.complete(startedAt, exception);");
+            line(source, "        return writeBusinessExceptionResponse(out, exception);");
+            line(source, "      }");
+            line(source, "      observation.complete(startedAt, null);");
+            line(source, "      out.writeInt("
                     + "com.reactor.rust.dubbo.runtime.GeneratedDubboClientSupport.RESPONSE_NULL_VALUE);");
+            line(source, "      return out.position();");
         } else if (signature.getReturnType().getKind().isPrimitive()) {
-            line(source, "            " + signature.getReturnType() + " value;");
-            line(source, "            try {");
-            line(source, "              value = target." + method.name() + '(' + arguments + ");");
-            line(source, "            } catch (Exception exception) {");
-            line(source, "              observation.complete(startedAt, exception);");
-            line(source, "              return writeBusinessExceptionResponse(out, exception);");
-            line(source, "            }");
-            line(source, "            observation.complete(startedAt, null);");
-            line(source, "            out.writeInt("
+            line(source, "      " + signature.getReturnType() + " value;");
+            line(source, "      try {");
+            line(source, "        value = target." + method.name() + '(' + arguments + ");");
+            line(source, "      } catch (Exception exception) {");
+            line(source, "        observation.complete(startedAt, exception);");
+            line(source, "        return writeBusinessExceptionResponse(out, exception);");
+            line(source, "      }");
+            line(source, "      observation.complete(startedAt, null);");
+            line(source, "      out.writeInt("
                     + "com.reactor.rust.dubbo.runtime.GeneratedDubboClientSupport.RESPONSE_VALUE);");
-            line(source, "            " + codecs.writeCall(signature.getReturnType(), "out", "value") + ';');
+            line(source, "      " + codecs.writeCall(signature.getReturnType(), "out", "value") + ';');
+            line(source, "      return out.position();");
         } else {
-            line(source, "            " + signature.getReturnType() + " value;");
-            line(source, "            try {");
-            line(source, "              value = target." + method.name() + '(' + arguments + ");");
-            line(source, "            } catch (Exception exception) {");
-            line(source, "              observation.complete(startedAt, exception);");
-            line(source, "              return writeBusinessExceptionResponse(out, exception);");
-            line(source, "            }");
-            line(source, "            observation.complete(startedAt, null);");
-            line(source, "              if (value == null) {");
-            line(source, "                out.writeInt("
+            line(source, "      " + signature.getReturnType() + " value;");
+            line(source, "      try {");
+            line(source, "        value = target." + method.name() + '(' + arguments + ");");
+            line(source, "      } catch (Exception exception) {");
+            line(source, "        observation.complete(startedAt, exception);");
+            line(source, "        return writeBusinessExceptionResponse(out, exception);");
+            line(source, "      }");
+            line(source, "      observation.complete(startedAt, null);");
+            line(source, "      if (value == null) {");
+            line(source, "        out.writeInt("
                     + "com.reactor.rust.dubbo.runtime.GeneratedDubboClientSupport.RESPONSE_NULL_VALUE);");
-            line(source, "              } else {");
-            line(source, "                out.writeInt("
+            line(source, "      } else {");
+            line(source, "        out.writeInt("
                     + "com.reactor.rust.dubbo.runtime.GeneratedDubboClientSupport.RESPONSE_VALUE);");
-            line(source, "                " + codecs.writeCall(signature.getReturnType(), "out", "value") + ';');
-            line(source, "              }");
+            line(source, "        " + codecs.writeCall(signature.getReturnType(), "out", "value") + ';');
+            line(source, "      }");
+            line(source, "      return out.position();");
         }
-        line(source, "          }");
+        line(source, "    }");
     }
 
     private String parameters(ExecutableType signature) {
@@ -1370,11 +1378,16 @@ final class GeneratedSourceWriter {
             @Override public List<TypeMirror> dependencies() { return List.of(); }
             @Override public void emit(StringBuilder source) {
                 String fields = fieldsConstant(type);
+                String classDef = "CLASS_DEF_" + fields;
+                String binaryType = binaryName(element);
                 line(source, "  private static final String[] " + fields + " = {\"name\"};");
+                line(source, "  private static final byte[] " + classDef
+                        + " = com.reactor.rust.dubbo.runtime.Hessian2Output.encodeClassDefinition(\""
+                        + binaryType + "\", " + fields + ");");
                 line(source, "  private static void " + methodName("write", type)
                         + "(com.reactor.rust.dubbo.runtime.Hessian2Output out, " + type + " value) {");
                 line(source, "    if (value == null) { out.writeNull(); return; }");
-                line(source, "    out.writeObjectStart(\"" + binaryName(element) + "\", " + fields + ");");
+                line(source, "    out.writeObjectStart(\"" + binaryType + "\", " + fields + ", " + classDef + ");");
                 line(source, "    out.writeString(value.name());");
                 line(source, "  }");
                 line(source, "  private static " + type + ' ' + methodName("read", type)
@@ -1384,14 +1397,20 @@ final class GeneratedSourceWriter {
                 line(source, "      Object referenced = in.readReference();");
                 line(source, "      if (referenced instanceof " + type + " value) return value;");
                 line(source, "      if (referenced instanceof com.reactor.rust.dubbo.runtime.DynamicDubboObject skipped");
-                line(source, "          && \"" + escape(binaryName(element)) + "\".equals(skipped.typeName())");
+                line(source, "          && \"" + escape(binaryType) + "\".equals(skipped.typeName())");
                 line(source, "          && skipped.fields().get(\"name\") instanceof String name)");
                 line(source, "        return " + methodName("enumValue", type) + "(name);");
                 line(source, "      throw new com.reactor.rust.dubbo.runtime.DubboCodecException(\"Invalid enum reference for "
                         + escape(type.toString()) + "\");");
                 line(source, "    }");
                 line(source, "    int reference = in.referenceCount();");
-                line(source, "    in.expectObject(\"" + binaryName(element) + "\", " + fields + ");");
+                line(source, "    if (!in.readCanonicalObject(\"" + binaryType + "\", " + classDef + ", " + fields + ")) {");
+                line(source, "      if (!java.util.Arrays.equals(in.lastObjectFields(), " + fields + ")) {");
+                line(source, "        throw new com.reactor.rust.dubbo.runtime.DubboCodecException("
+                        + "\"Hessian object schema mismatch. Expected " + escape(binaryType)
+                        + "[name] but received \" + java.util.Arrays.toString(in.lastObjectFields()));");
+                line(source, "      }");
+                line(source, "    }");
                 line(source, "    return in.completeReference(reference, " + methodName("enumValue", type)
                         + "(in.readString()));");
                 line(source, "  }");
@@ -1434,9 +1453,14 @@ final class GeneratedSourceWriter {
             }
             @Override public void emit(StringBuilder source) {
                 String fields = fieldsConstant(type);
+                String classDef = "CLASS_DEF_" + fields;
+                String binaryType = binaryName(element);
                 line(source, "  private static final String[] " + fields + " = {"
                         + properties.stream().map(property -> "\"" + escape(property.name()) + "\"")
                         .reduce((left, right) -> left + ", " + right).orElse("") + "};");
+                line(source, "  private static final byte[] " + classDef
+                        + " = com.reactor.rust.dubbo.runtime.Hessian2Output.encodeClassDefinition(\""
+                        + binaryType + "\", " + fields + ");");
                 line(source, "  private static void " + methodName("write", type)
                         + "(com.reactor.rust.dubbo.runtime.Hessian2Output out, " + type + " value) {");
                 line(source, "    if (value == null) { out.writeNull(); return; }");
@@ -1445,22 +1469,54 @@ final class GeneratedSourceWriter {
                     line(source, "      throw new com.reactor.rust.dubbo.runtime.DubboCodecException(\"Unsupported runtime subtype for "
                             + escape(type.toString()) + "; declare the concrete DTO type in the Dubbo contract\");");
                 }
-                line(source, "    out.writeObjectStart(\"" + binaryName(element) + "\", " + fields + ");");
+                line(source, "    out.writeObjectStart(\"" + binaryType + "\", " + fields + ", " + classDef + ");");
                 for (BeanProperty property : properties) {
                     line(source, "    " + writeCall(property.type(), "out", property.read("value")) + ';');
                 }
                 line(source, "  }");
-                emitBeanReader(source, fields);
+                emitBeanReader(source, fields, classDef, binaryType);
             }
 
-            private void emitBeanReader(StringBuilder source, String fields) {
-                line(source, "  private static " + type + ' ' + methodName("read", type)
+            private void emitBeanReader(StringBuilder source, String fields, String classDef, String binaryType) {
+                String readName = methodName("read", type);
+                line(source, "  private static " + type + ' ' + readName
                         + "(com.reactor.rust.dubbo.runtime.Hessian2Input in) {");
                 line(source, "    if (in.readNull()) return null;");
                 line(source, "    if (in.isReference()) return (" + type + ") in.readReference();");
                 line(source, "    int reference = in.referenceCount();");
-                line(source, "    String[] incomingFields = in.readObjectFields(\""
-                        + binaryName(element) + "\");");
+                line(source, "    if (!in.readCanonicalObject(\"" + binaryType + "\", " + classDef + ", " + fields + ")) {");
+                line(source, "      return " + readName + "_slow(in, reference, in.lastObjectFields());");
+                line(source, "    }");
+                if (record) {
+                    for (int index = 0; index < properties.size(); index++) {
+                        BeanProperty property = properties.get(index);
+                        line(source, "    " + property.type() + " field" + index + " = "
+                                + readCall(property.type(), "in") + ';');
+                    }
+                    line(source, "    return in.completeReference(reference, new " + type
+                            + '(' + fieldNames(properties.size()) + "));");
+                } else if (builder) {
+                    line(source, "    var builder0 = " + type + ".builder();");
+                    for (int index = 0; index < properties.size(); index++) {
+                        BeanProperty property = properties.get(index);
+                        line(source, "    var builder" + (index + 1) + " = builder" + index + '.'
+                                + property.name() + '(' + readCall(property.type(), "in") + ");");
+                    }
+                    line(source, "    return in.completeReference(reference, builder"
+                            + properties.size() + ".build());");
+                } else {
+                    line(source, "    " + type + " value = new " + type + "();");
+                    line(source, "    in.completeReference(reference, value);");
+                    for (int index = 0; index < properties.size(); index++) {
+                        BeanProperty property = properties.get(index);
+                        line(source, "    " + property.write("value", readCall(property.type(), "in")));
+                    }
+                    line(source, "    return value;");
+                }
+                line(source, "  }");
+
+                line(source, "  private static " + type + ' ' + readName
+                        + "_slow(com.reactor.rust.dubbo.runtime.Hessian2Input in, int reference, String[] incomingFields) {");
                 if (!record && !builder) {
                     line(source, "    " + type + " value = new " + type + "();");
                     line(source, "    in.completeReference(reference, value);");

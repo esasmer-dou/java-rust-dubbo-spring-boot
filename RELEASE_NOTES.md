@@ -1,3 +1,39 @@
+# 0.15.0
+
+Release date: December 17, 2026.
+
+Performance and memory efficiency release for **java-rust-dubbo-spring-boot**,
+delivering all cumulative `0.10.0`–`0.15.0` internal runtime, codec, and Rust transport
+optimizations while keeping all public APIs, business logic boundaries, and Native ABI
+`3` unchanged.
+
+## Highlights
+
+- **Canonical Temporal, Decimal & Enum Codecs:** Pre-encoded class definitions and
+  reusable UTF-8 character decoding buffers improve rich DTO throughput by +6.58% while
+  lowering CPU per request by -6.11%, median latency by -6.02%, and peak RSS by
+  -3.93 MiB.
+- **Lazy Native JSON Streaming:** Compact response metadata inspection for native JSON
+  list projections eliminates unnecessary direct buffer and decoder allocations (+3.51%
+  throughput, -3.44% CPU/req, -7.36 MiB peak RSS).
+- **Native Transport & Runtime Efficiency:** Includes striped pending tables, cached DTO
+  invoke plans, ASCII compact-string fast paths, single-JNI sync dispatch, and hardened
+  recycled wire/response buffer capacity reservation across client and provider pools.
+- **Ecosystem Alignment:** Align all ten production modules, parent POM, processor,
+  enhancer, REST adapter (`com.reactor:rust-java-rest:4.16.0`), and native JARs
+  to `0.15.0`, then rebuild to regenerate clients. Aligned with `java-rust-dubbo`
+  `0.16.0`, `java-rust-cache` `0.16.0`, and `java-rust-glowroot-agent` `0.10.0`.
+
+## Provenance & Verification
+
+Native binaries (Windows x64, Linux x64 GLIBC 2.17+, macOS ARM64) and SBOMs were built
+from source revision `25abc562b07d6301aec0cd56423a8d0e2b698c18` (release workflow run `49965791122`), passing
+cross-platform native packaging tests, full Maven reactor verification (including live
+Apache Dubbo 3.3.0-beta.4 wire interoperability), Docker Compose RPC burst smoke
+(10,000 requests, 0 errors), and WSL2 IBM Semeru OpenJ9 21 paired A/B verification.
+
+---
+
 # 0.9.2
 
 Release date: November 29, 2026. Linux x64 correctness passed on EmaTech (OpenJ9 21,

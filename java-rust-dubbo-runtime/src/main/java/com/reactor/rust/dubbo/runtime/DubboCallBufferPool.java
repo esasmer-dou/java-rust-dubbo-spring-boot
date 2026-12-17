@@ -1,10 +1,10 @@
 package com.reactor.rust.dubbo.runtime;
 
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 public final class DubboCallBufferPool {
-    private final ConcurrentLinkedQueue<DubboCallBuffer> available = new ConcurrentLinkedQueue<>();
+    private final AtomicReferenceArray<DubboCallBuffer> slots;
     private final AtomicInteger retained = new AtomicInteger();
     private final int initialBytes;
     private final int maxRetainedBuffers;
@@ -17,13 +17,29 @@ public final class DubboCallBufferPool {
         this.initialBytes = initialBytes;
         this.maxRetainedBuffers = maxRetainedBuffers;
         this.maxRetainedBytes = maxRetainedBytes;
+        this.slots = maxRetainedBuffers > 0 ? new AtomicReferenceArray<>(maxRetainedBuffers) : null;
     }
 
     public DubboCallBuffer acquire() {
-        DubboCallBuffer buffer = available.poll();
-        if (buffer != null) {
-            retained.decrementAndGet();
-        } else {
+        DubboCallBuffer buffer = null;
+        AtomicReferenceArray<DubboCallBuffer> table = slots;
+        if (table != null && retained.get() > 0) {
+            int len = table.length();
+            int start = (int) Math.floorMod(Thread.currentThread().threadId(), len);
+            for (int i = 0; i < len; i++) {
+                int idx = start + i;
+                if (idx >= len) {
+                    idx -= len;
+                }
+                DubboCallBuffer candidate = table.get(idx);
+                if (candidate != null && table.compareAndSet(idx, candidate, null)) {
+                    retained.decrementAndGet();
+                    buffer = candidate;
+                    break;
+                }
+            }
+        }
+        if (buffer == null) {
             buffer = new DubboCallBuffer(this, initialBytes);
         }
         buffer.lease();
@@ -31,18 +47,25 @@ public final class DubboCallBufferPool {
     }
 
     void release(DubboCallBuffer buffer) {
-        if (buffer.capacity() > maxRetainedBytes || maxRetainedBuffers == 0) {
+        AtomicReferenceArray<DubboCallBuffer> table = slots;
+        if (table == null || buffer.capacity() > maxRetainedBytes) {
             return;
         }
-        int current = retained.incrementAndGet();
-        if (current <= maxRetainedBuffers) {
-            available.offer(buffer);
-        } else {
-            retained.decrementAndGet();
+        int len = table.length();
+        int start = (int) Math.floorMod(Thread.currentThread().threadId(), len);
+        for (int i = 0; i < len; i++) {
+            int idx = start + i;
+            if (idx >= len) {
+                idx -= len;
+            }
+            if (table.get(idx) == null && table.compareAndSet(idx, null, buffer)) {
+                retained.incrementAndGet();
+                return;
+            }
         }
     }
 
     public int retainedBuffers() {
-        return retained.get();
+        return Math.max(0, retained.get());
     }
 }

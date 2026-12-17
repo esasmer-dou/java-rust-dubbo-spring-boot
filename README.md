@@ -4,7 +4,7 @@
 
 [![Java 21](https://img.shields.io/badge/Java-21-orange.svg)](#requirements)
 [![Spring Boot 3](https://img.shields.io/badge/Spring%20Boot-3.2%2B-6db33f.svg)](#requirements)
-[![Version 0.9.2](https://img.shields.io/badge/release-0.9.2-blue.svg)](RELEASE_NOTES.md)
+[![Version 0.15.0](https://img.shields.io/badge/release-0.15.0-blue.svg)](RELEASE_NOTES.md)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-green.svg)](LICENSE)
 
 **Reflection-free, Rust-backed Dubbo 2 (`dubbo://`) consumer and provider for Spring Boot 3.**
@@ -62,7 +62,7 @@ Include the starter, code generator, **exactly one** native artifact for your ta
 
 ```xml
 <properties>
-  <java-rust-dubbo.version>0.9.2</java-rust-dubbo.version>
+  <java-rust-dubbo.version>0.15.0</java-rust-dubbo.version>
 </properties>
 
 <repositories>
@@ -296,7 +296,7 @@ Provider deadlines follow the same pattern via `@DubboService(timeout = 1500)` a
 - **Consumer one-pass streaming:** Annotate a synchronous `List<T>` contract method with `@DubboStreamed` and consume `((DubboStreamingResult<T>) rows).streamingIterator()` inside `try-with-resources`.
 - **Direct JSON forwarding (zero consumer row DTOs):** Annotate with `@DubboStreamed(directJson = true)`:
   - **Spring MVC:** `return output -> DubboSpringJsonStreams.write(catalog.listAll(), output);`
-  - **Rust-Java REST (`4.10.1`):** Add optional `java-rust-dubbo-rest-adapter:0.9.2` and return `DubboJsonResponses.body(catalog.listAll())`.
+  - **Rust-Java REST (`4.16.0`):** Add optional `java-rust-dubbo-rest-adapter:0.15.0` and return `DubboJsonResponses.body(catalog.listAll())`.
 
 ### Remote Business Exceptions
 
@@ -312,7 +312,7 @@ try {
 
 ### Gradual Migration from Apache Dubbo
 
-Canonical annotations live in `com.reactor.rust.dubbo.annotation.*` so Reactor and official Apache Dubbo can coexist cleanly in one app. For legacy code that cannot update imports immediately, add `java-rust-dubbo-apache-compat-annotations:0.9.2` and set `-Areactor.dubbo.apacheCompatibility=true` + `<apacheCompatibility>true</apacheCompatibility>` on the enhancer plugin.
+Canonical annotations live in `com.reactor.rust.dubbo.annotation.*` so Reactor and official Apache Dubbo can coexist cleanly in one app. For legacy code that cannot update imports immediately, add `java-rust-dubbo-apache-compat-annotations:0.15.0` and set `-Areactor.dubbo.apacheCompatibility=true` + `<apacheCompatibility>true</apacheCompatibility>` on the enhancer plugin.
 
 ---
 
@@ -402,7 +402,7 @@ reactor:
 ## Supported Types & Troubleshooting
 
 - **Types:** Primitives, boxed wrappers, `String`, `BigDecimal`, `Date`, `LocalDate`, `LocalTime`, `LocalDateTime`, enums, arrays, `byte[]`, concrete `List<T>` / `Set<T>` / `Map<K,V>`, Java records, beans (builder or no-arg constructor), `void`, `CompletableFuture<T>`. Raw generics are rejected at compile time.
-- **Optional Glowroot Telemetry:** Add `java-rust-glowroot-spring-native-dubbo-adapter:0.7.1` from [java-rust-glowroot-agent](https://github.com/esasmer-dou/java-rust-glowroot-agent).
+- **Optional Glowroot Telemetry:** Add `java-rust-glowroot-spring-native-dubbo-adapter:0.10.0` from [java-rust-glowroot-agent](https://github.com/esasmer-dou/java-rust-glowroot-agent).
 
 | Symptom | Fix |
 |---|---|
@@ -415,5 +415,5 @@ reactor:
 
 ## Links & License
 
-- [Release Notes (0.9.2)](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md) · [Third-Party Notices](THIRD_PARTY_NOTICES)
+- [Release Notes (0.15.0)](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md) · [Third-Party Notices](THIRD_PARTY_NOTICES)
 - Licensed under the [Apache License 2.0](LICENSE).

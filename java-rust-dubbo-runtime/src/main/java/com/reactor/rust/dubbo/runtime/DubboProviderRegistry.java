@@ -4,8 +4,13 @@ import java.util.HashMap;
 import java.util.Map;
 
 public final class DubboProviderRegistry implements NativeDubboDispatcher {
+    private static final int DIRECT_INDEX_LIMIT = 256;
+
     private final Map<Integer, NativeDubboDispatcher> dispatchers = new HashMap<>();
     private final DubboProviderTelemetry telemetry;
+    private volatile int singleServiceId;
+    private volatile NativeDubboDispatcher singleDispatcher;
+    private volatile NativeDubboDispatcher[] indexed;
 
     public DubboProviderRegistry() { this(DubboProviderTelemetry.NONE); }
     public DubboProviderRegistry(DubboProviderTelemetry telemetry) {
@@ -20,9 +25,38 @@ public final class DubboProviderRegistry implements NativeDubboDispatcher {
         if (dispatchers.putIfAbsent(serviceId, dispatcher) != null) {
             throw new IllegalStateException("Duplicate Dubbo service id " + serviceId);
         }
+        if (dispatchers.size() == 1) {
+            singleDispatcher = dispatcher;
+            singleServiceId = serviceId;
+        } else {
+            singleServiceId = 0;
+            singleDispatcher = null;
+        }
+        if (serviceId < DIRECT_INDEX_LIMIT) {
+            NativeDubboDispatcher[] table = indexed;
+            if (table == null || serviceId >= table.length) {
+                int newLen = Math.min(DIRECT_INDEX_LIMIT, Math.max(16, Integer.highestOneBit(serviceId) << 1));
+                table = table == null ? new NativeDubboDispatcher[newLen] : java.util.Arrays.copyOf(table, newLen);
+            }
+            table[serviceId] = dispatcher;
+            indexed = table;
+        }
     }
 
     public NativeDubboDispatcher dispatcher(int serviceId) {
+        if (serviceId == singleServiceId && serviceId > 0) {
+            NativeDubboDispatcher single = singleDispatcher;
+            if (single != null) {
+                return single;
+            }
+        }
+        NativeDubboDispatcher[] table = indexed;
+        if (table != null && serviceId > 0 && serviceId < table.length) {
+            NativeDubboDispatcher found = table[serviceId];
+            if (found != null) {
+                return found;
+            }
+        }
         NativeDubboDispatcher dispatcher = dispatchers.get(serviceId);
         if (dispatcher == null) {
             throw new IllegalArgumentException("Unknown Dubbo service id " + serviceId);

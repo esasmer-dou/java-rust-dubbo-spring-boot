@@ -2,6 +2,7 @@ package com.reactor.rust.dubbo.runtime;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 public abstract class GeneratedDubboClientSupport {
     public static final int RESPONSE_WITH_EXCEPTION = 0;
@@ -15,6 +16,8 @@ public abstract class GeneratedDubboClientSupport {
     private final int timeoutMs;
     private final int maxCollectionItems;
     private final DubboCallBufferPool buffers;
+    private final AtomicReferenceArray<Hessian2Input> asyncInputs;
+    private final int asyncInputsMask;
 
     protected GeneratedDubboClientSupport(int clientId, int timeoutMs, int maxCollectionItems,
                                           int initialBufferBytes, int retainedBuffers,
@@ -24,6 +27,41 @@ public abstract class GeneratedDubboClientSupport {
         this.maxCollectionItems = maxCollectionItems;
         buffers = new DubboCallBufferPool(initialBufferBytes, retainedBuffers,
                 maxRetainedBufferBytes);
+        int poolSize = asyncInputPoolSize(retainedBuffers);
+        asyncInputs = new AtomicReferenceArray<>(poolSize);
+        asyncInputsMask = poolSize - 1;
+    }
+
+    private static int asyncInputPoolSize(int retainedBuffers) {
+        int clamped = Math.max(4, Math.min(32, retainedBuffers <= 0 ? 4 : retainedBuffers));
+        int size = 1;
+        while (size < clamped) {
+            size <<= 1;
+        }
+        return size;
+    }
+
+    private Hessian2Input borrowAsyncInput() {
+        int start = (int) Thread.currentThread().threadId() & asyncInputsMask;
+        int len = asyncInputs.length();
+        for (int i = 0; i < len; i++) {
+            Hessian2Input pooled = asyncInputs.getAndSet((start + i) & asyncInputsMask, null);
+            if (pooled != null) {
+                return pooled;
+            }
+        }
+        return new Hessian2Input();
+    }
+
+    private void releaseAsyncInput(Hessian2Input input) {
+        input.detach();
+        int start = (int) Thread.currentThread().threadId() & asyncInputsMask;
+        int len = asyncInputs.length();
+        for (int i = 0; i < len; i++) {
+            if (asyncInputs.compareAndSet((start + i) & asyncInputsMask, null, input)) {
+                return;
+            }
+        }
     }
 
     protected final DubboCallBuffer acquireCallBuffer() {
@@ -36,6 +74,25 @@ public abstract class GeneratedDubboClientSupport {
 
     /** Uses the configured client timeout when {@code methodTimeoutMs} is zero. */
     protected final NativeResponse invoke(int methodId, DubboCallBuffer call, int methodTimeoutMs) {
+        int timeout = effectiveTimeout(methodTimeoutMs, timeoutMs);
+        java.nio.ByteBuffer responseOut = call.tryAcquireInlineResponseBuffer();
+        if (responseOut != null) {
+            long packed = NativeDubboBridge.invokeInto(clientId, methodId, call.requestBuffer(),
+                    call.requestLength(), responseOut, timeout);
+            if (packed < 0L) {
+                int status = (int) ((packed >>> 32) & 0xFFFFL);
+                int length = (int) (packed & 0xFFFF_FFFFL);
+                return call.openInlineResponse(status, length);
+            }
+            if (packed > 0L) {
+                return NativeDubboBridge.takeResponse(packed);
+            }
+        }
+        return NativeDubboBridge.invoke(clientId, methodId, call.requestBuffer(),
+                call.requestLength(), timeout);
+    }
+
+    private NativeResponse invokeOwned(int methodId, DubboCallBuffer call, int methodTimeoutMs) {
         return NativeDubboBridge.invoke(clientId, methodId, call.requestBuffer(),
                 call.requestLength(), effectiveTimeout(methodTimeoutMs, timeoutMs));
     }
@@ -74,7 +131,7 @@ public abstract class GeneratedDubboClientSupport {
     protected final <E> List<E> invokeStreamedList(
             int methodId, DubboCallBuffer call, int methodTimeoutMs,
             NativeResponseDecoder<E> itemDecoder) {
-        NativeResponse response = invoke(methodId, call, methodTimeoutMs);
+        NativeResponse response = invokeOwned(methodId, call, methodTimeoutMs);
         Hessian2Input input = new Hessian2Input();
         boolean ownershipTransferred = false;
         try {
@@ -110,7 +167,7 @@ public abstract class GeneratedDubboClientSupport {
             int methodId, DubboCallBuffer call, int methodTimeoutMs,
             NativeResponseDecoder<E> itemDecoder, Hessian2JsonWriter itemWriter) {
         NativeResponsePolicy.requireCurrent();
-        NativeResponse response = invoke(methodId, call, methodTimeoutMs);
+        NativeResponse response = invokeOwned(methodId, call, methodTimeoutMs);
         return directJsonList(response, itemDecoder, itemWriter);
     }
 
@@ -132,14 +189,30 @@ public abstract class GeneratedDubboClientSupport {
     protected final <E> List<E> invokeNativeJsonList(int methodId, DubboCallBuffer call, int methodTimeoutMs,
             NativeResponseDecoder<E> decoder, Hessian2JsonWriter writer, NativeJsonSchema schema) {
         NativeResponsePolicy.requireCurrent();
-        return directJsonList(invoke(methodId, call, methodTimeoutMs), decoder, writer, schema);
+        NativeResponse response = NativeDubboBridge.invokeLazy(clientId, methodId, call.requestBuffer(),
+                call.requestLength(), effectiveTimeout(methodTimeoutMs, timeoutMs), maxCollectionItems);
+        return nativeJsonList(response, decoder, writer, schema);
     }
 
     protected final <E> List<E> invokeIntNativeJsonList(int methodId, int value, int methodTimeoutMs,
             NativeResponseDecoder<E> decoder, Hessian2JsonWriter writer, NativeJsonSchema schema) {
         NativeResponsePolicy.requireCurrent();
-        return directJsonList(NativeDubboBridge.invokeInt(clientId, methodId, value,
-                effectiveTimeout(methodTimeoutMs, timeoutMs)), decoder, writer, schema);
+        NativeResponse response = NativeDubboBridge.invokeIntLazy(clientId, methodId, value,
+                effectiveTimeout(methodTimeoutMs, timeoutMs), maxCollectionItems);
+        return nativeJsonList(response, decoder, writer, schema);
+    }
+
+    private <E> List<E> nativeJsonList(NativeResponse response,
+            NativeResponseDecoder<E> itemDecoder, Hessian2JsonWriter itemWriter, NativeJsonSchema schema) {
+        int fastKind = response.fastKind();
+        if (fastKind == 1) {
+            response.close();
+            return null;
+        }
+        if (fastKind == 2 || fastKind == 3) {
+            return DirectJsonResults.openLazyNative(response, itemDecoder, schema, maxCollectionItems);
+        }
+        return directJsonList(response, itemDecoder, itemWriter, schema);
     }
 
     private <E> List<E> directJsonList(NativeResponse response,
@@ -173,19 +246,30 @@ public abstract class GeneratedDubboClientSupport {
     protected final <T> CompletableFuture<T> invokeAsync(
             int methodId, DubboCallBuffer call, int methodTimeoutMs,
             NativeResponseDecoder<T> decoder) {
+        int timeout;
+        try {
+            timeout = effectiveTimeout(methodTimeoutMs, timeoutMs);
+        } catch (Throwable error) {
+            return CompletableFuture.failedFuture(error);
+        }
+        CompletableFuture<T> fast = NativeDubboBridge.invokeAsyncFast(
+                clientId, methodId, call.requestBuffer(), call.requestLength(),
+                timeout, maxCollectionItems, decoder);
+        if (fast != null) {
+            return fast;
+        }
         CompletableFuture<T> result = new CompletableFuture<>();
         NativeDubboAsyncCallback callback = new NativeDubboAsyncCallback() {
-            private final Hessian2Input input = new Hessian2Input();
-
             @Override
             public void complete(long responseHandle) {
+                Hessian2Input input = borrowAsyncInput();
                 try (NativeResponse response = NativeDubboBridge.takeResponse(responseHandle)) {
                     Hessian2Input current = responseInput(response, input);
                     result.complete(decoder.decode(current));
                 } catch (Throwable error) {
                     result.completeExceptionally(error);
                 } finally {
-                    input.detach();
+                    releaseAsyncInput(input);
                 }
             }
 
@@ -196,7 +280,7 @@ public abstract class GeneratedDubboClientSupport {
         };
         try {
             NativeDubboBridge.invokeAsync(clientId, methodId, call.requestBuffer(),
-                    call.requestLength(), effectiveTimeout(methodTimeoutMs, timeoutMs), callback);
+                    call.requestLength(), timeout, callback);
         } catch (Throwable error) {
             result.completeExceptionally(error);
         }

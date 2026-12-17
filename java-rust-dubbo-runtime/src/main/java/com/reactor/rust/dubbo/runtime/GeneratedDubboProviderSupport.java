@@ -6,7 +6,9 @@ public abstract class GeneratedDubboProviderSupport implements NativeDubboDispat
     private static final int MAX_PROVIDER_FAILURE_MESSAGE_CHARS = 4096;
 
     protected static final int ASYNC_PENDING = -1;
-    private final ThreadLocal<CodecContext> codecs = ThreadLocal.withInitial(CodecContext::new);
+    private static final ThreadLocal<CodecContext> CODECS = ThreadLocal.withInitial(CodecContext::new);
+    private static final ThreadLocal<AsyncOutputHolder> ASYNC_OUTPUTS =
+            ThreadLocal.withInitial(AsyncOutputHolder::new);
     private final int maxCollectionItems;
 
     protected GeneratedDubboProviderSupport(int maxCollectionItems) {
@@ -14,21 +16,41 @@ public abstract class GeneratedDubboProviderSupport implements NativeDubboDispat
     }
 
     protected final Hessian2Input requestInput(ByteBuffer request, int requestLength) {
-        CodecContext context = codecs.get();
-        context.input.attach(request, requestLength, maxCollectionItems);
+        CodecContext context = CODECS.get();
+        context.input.attachDirect(request, requestLength, maxCollectionItems);
         return context.input;
     }
 
     protected final Hessian2Output responseOutput(long responseHandle, ByteBuffer response) {
-        CodecContext context = codecs.get();
+        CodecContext context = CODECS.get();
         context.output.attach(response, responseHandle);
         return context.output;
     }
 
     protected final void releaseCodecContext() {
-        CodecContext context = codecs.get();
+        CodecContext context = CODECS.get();
         context.input.detach();
         context.output.detach();
+    }
+
+    protected static Hessian2Output borrowAsyncOutput() {
+        AsyncOutputHolder holder = ASYNC_OUTPUTS.get();
+        if (!holder.inUse) {
+            holder.inUse = true;
+            return holder.output;
+        }
+        return new Hessian2Output();
+    }
+
+    protected static void releaseAsyncOutput(Hessian2Output output) {
+        if (output == null) {
+            return;
+        }
+        output.detach();
+        AsyncOutputHolder holder = ASYNC_OUTPUTS.get();
+        if (holder.output == output) {
+            holder.inUse = false;
+        }
     }
 
     protected static void writeValueResponsePrefix(Hessian2Output output, Object value) {
@@ -60,7 +82,7 @@ public abstract class GeneratedDubboProviderSupport implements NativeDubboDispat
                     providerFailureMessage(businessFailure));
             return;
         }
-        Hessian2Output output = new Hessian2Output();
+        Hessian2Output output = borrowAsyncOutput();
         try {
             output.attach(NativeDubboBridge.growProviderResponse(responseHandle, 1), responseHandle);
             int length = writeBusinessExceptionResponse(output, businessFailure);
@@ -70,7 +92,7 @@ public abstract class GeneratedDubboProviderSupport implements NativeDubboDispat
                     "Failed to encode provider business exception: "
                             + providerFailureMessage(encodingFailure));
         } finally {
-            output.detach();
+            releaseAsyncOutput(output);
         }
     }
 
@@ -109,5 +131,10 @@ public abstract class GeneratedDubboProviderSupport implements NativeDubboDispat
     private static final class CodecContext {
         private final Hessian2Input input = new Hessian2Input();
         private final Hessian2Output output = new Hessian2Output();
+    }
+
+    private static final class AsyncOutputHolder {
+        private final Hessian2Output output = new Hessian2Output();
+        private boolean inUse;
     }
 }

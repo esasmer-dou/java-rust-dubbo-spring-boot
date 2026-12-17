@@ -25,6 +25,11 @@ public final class Hessian2Output {
     private static final String[] DATE_TIME_FIELDS = {"date", "time"};
     private static final String REMOTE_THROWABLE = "java.lang.RuntimeException";
     private static final String[] REMOTE_THROWABLE_FIELDS = {"detailMessage", "cause", "remoteType"};
+    private static final byte[] BIG_DECIMAL_DEF = encodeClassDefinition(BIG_DECIMAL, VALUE_FIELD);
+    private static final byte[] LOCAL_DATE_DEF = encodeClassDefinition(LOCAL_DATE_HANDLE, DATE_FIELDS);
+    private static final byte[] LOCAL_TIME_DEF = encodeClassDefinition(LOCAL_TIME_HANDLE, TIME_FIELDS);
+    private static final byte[] LOCAL_DATE_TIME_DEF = encodeClassDefinition(LOCAL_DATE_TIME_HANDLE, DATE_TIME_FIELDS);
+    private static final byte[] REMOTE_THROWABLE_DEF = encodeClassDefinition(REMOTE_THROWABLE, REMOTE_THROWABLE_FIELDS);
     private static final int MAX_REMOTE_CAUSE_DEPTH = 8;
     private static final int MAX_REMOTE_MESSAGE_CHARS = 4096;
     private static final int MAX_REMOTE_TYPE_CHARS = 512;
@@ -33,6 +38,7 @@ public final class Hessian2Output {
     private long nativeHandle;
     private String[] classTypes = new String[8];
     private String[][] classFields = new String[8][];
+    private byte[] stringScratch;
     private int classCount;
 
     public Hessian2Output() {
@@ -43,7 +49,10 @@ public final class Hessian2Output {
             throw new IllegalArgumentException("Hessian output requires a direct ByteBuffer");
         }
         clearClassDefinitions();
-        buffer = target.order(ByteOrder.BIG_ENDIAN);
+        if (target.order() != ByteOrder.BIG_ENDIAN) {
+            target.order(ByteOrder.BIG_ENDIAN);
+        }
+        buffer = target;
         buffer.clear();
         nativeHandle = responseHandle;
     }
@@ -152,8 +161,16 @@ public final class Hessian2Output {
             writeNull();
             return;
         }
-        int start = 0;
         int remaining = value.length();
+        if (remaining <= 65_535) {
+            writeStringChunk(value, 0, remaining, true);
+            return;
+        }
+        writeMultiChunkStringSlow(value, remaining);
+    }
+
+    private void writeMultiChunkStringSlow(String value, int remaining) {
+        int start = 0;
         while (remaining > 65_535) {
             writeStringChunk(value, start, 65_535, false);
             start += 65_535;
@@ -245,12 +262,51 @@ public final class Hessian2Output {
         }
     }
 
+    /** Writes a pre-encoded canonical Hessian2 {@code 'C'} class definition in a single bulk put. */
+    public void writeObjectStart(String typeName, String[] fields, byte[] canonicalDef) {
+        int classRef = findClass(typeName, fields);
+        if (classRef < 0) {
+            ensure(canonicalDef.length + 5);
+            buffer.put(canonicalDef);
+            classRef = addClass(typeName, fields);
+        }
+        if (classRef <= 15) {
+            put((byte) (0x60 + classRef));
+        } else {
+            put((byte) 'O');
+            writeInt(classRef);
+        }
+    }
+
+    /** Pre-encodes the canonical Hessian2 {@code 'C'} class definition header for startup reuse. */
+    public static byte[] encodeClassDefinition(String typeName, String[] fields) {
+        int estimate = 16 + typeName.length() * 3;
+        for (String field : fields) {
+            estimate += 4 + field.length() * 3;
+        }
+        ByteBuffer direct = ByteBuffer.allocateDirect(Math.max(64, estimate));
+        Hessian2Output scratch = new Hessian2Output();
+        scratch.attach(direct, 0L);
+        scratch.put((byte) 'C');
+        scratch.writeString(typeName);
+        scratch.writeInt(fields.length);
+        for (String field : fields) {
+            scratch.writeString(field);
+        }
+        int length = scratch.position();
+        byte[] encoded = new byte[length];
+        direct.flip();
+        direct.get(encoded);
+        scratch.detach();
+        return encoded;
+    }
+
     public void writeBigDecimal(BigDecimal value) {
         if (value == null) {
             writeNull();
             return;
         }
-        writeObjectStart(BIG_DECIMAL, VALUE_FIELD);
+        writeObjectStart(BIG_DECIMAL, VALUE_FIELD, BIG_DECIMAL_DEF);
         writeString(value.toString());
     }
 
@@ -268,7 +324,7 @@ public final class Hessian2Output {
             writeNull();
             return;
         }
-        writeObjectStart(LOCAL_DATE_HANDLE, DATE_FIELDS);
+        writeObjectStart(LOCAL_DATE_HANDLE, DATE_FIELDS, LOCAL_DATE_DEF);
         writeInt(value.getYear());
         writeInt(value.getMonthValue());
         writeInt(value.getDayOfMonth());
@@ -279,7 +335,7 @@ public final class Hessian2Output {
             writeNull();
             return;
         }
-        writeObjectStart(LOCAL_TIME_HANDLE, TIME_FIELDS);
+        writeObjectStart(LOCAL_TIME_HANDLE, TIME_FIELDS, LOCAL_TIME_DEF);
         writeInt(value.getHour());
         writeInt(value.getMinute());
         writeInt(value.getSecond());
@@ -291,7 +347,7 @@ public final class Hessian2Output {
             writeNull();
             return;
         }
-        writeObjectStart(LOCAL_DATE_TIME_HANDLE, DATE_TIME_FIELDS);
+        writeObjectStart(LOCAL_DATE_TIME_HANDLE, DATE_TIME_FIELDS, LOCAL_DATE_TIME_DEF);
         writeLocalDate(value.toLocalDate());
         writeLocalTime(value.toLocalTime());
     }
@@ -305,7 +361,7 @@ public final class Hessian2Output {
     }
 
     private void writeRemoteThrowable(Throwable value, int depth) {
-        writeObjectStart(REMOTE_THROWABLE, REMOTE_THROWABLE_FIELDS);
+        writeObjectStart(REMOTE_THROWABLE, REMOTE_THROWABLE_FIELDS, REMOTE_THROWABLE_DEF);
         writeString(truncate(value.getMessage(), MAX_REMOTE_MESSAGE_CHARS));
         Throwable cause = value.getCause();
         if (cause == null || cause == value || depth + 1 >= MAX_REMOTE_CAUSE_DEPTH) {
@@ -417,28 +473,97 @@ public final class Hessian2Output {
         buffer.putInt(value.length).put(value);
     }
 
-    private void writeStringChunk(String value, int start, int chars, boolean last) {
-        ensure(3 + chars * 3);
-        if (last && chars <= 31) {
-            buffer.put((byte) chars);
-        } else if (last && chars <= 1023) {
-            buffer.put((byte) (0x30 + (chars >> 8))).put((byte) chars);
-        } else {
-            buffer.put((byte) (last ? 'S' : 'R')).putShort((short) chars);
+    private static final int STRING_SCRATCH_INITIAL_BYTES = 512;
+    private static final int STRING_SCRATCH_MAX_BYTES = 4096;
+
+    private byte[] scratchForWrite(int needed) {
+        byte[] scratch = stringScratch;
+        int target = Math.min(STRING_SCRATCH_MAX_BYTES, Math.max(STRING_SCRATCH_INITIAL_BYTES, needed));
+        if (scratch != null && scratch.length >= target) {
+            return scratch;
         }
+        int next = Math.min(STRING_SCRATCH_MAX_BYTES,
+                Math.max(STRING_SCRATCH_INITIAL_BYTES, Integer.highestOneBit(Math.max(target - 1, 1)) << 1));
+        scratch = new byte[next];
+        stringScratch = scratch;
+        return scratch;
+    }
+
+    private void writeStringChunk(String value, int start, int chars, boolean last) {
+        if (chars == 0) {
+            ensure(1);
+            buffer.put((byte) 0);
+            return;
+        }
+        int headerLen = (last && chars <= 31) ? 1 : (last && chars <= 1023) ? 2 : 3;
+        // Reserve minimum bytes (header + 1 byte/char) up front: 0 slab growth for <= 16 KiB ASCII.
+        ensure(headerLen + chars);
+        byte[] scratch = scratchForWrite(headerLen + chars);
+        int p = writeStringChunkHeader(scratch, chars, last);
         int end = start + chars;
+        int cap = scratch.length;
+        int index = start;
+        while (index < end) {
+            int runEnd = Math.min(end, index + (cap - p));
+            while (index < runEnd) {
+                char c = value.charAt(index);
+                if (c >= 0x80) {
+                    buffer.put(scratch, 0, p);
+                    writeUtf8TailSlow(value, index, end, scratch);
+                    return;
+                }
+                scratch[p++] = (byte) c;
+                index++;
+            }
+            buffer.put(scratch, 0, p);
+            p = 0;
+        }
+    }
+
+    private static int writeStringChunkHeader(byte[] dst, int chars, boolean last) {
+        if (last && chars <= 31) {
+            dst[0] = (byte) chars;
+            return 1;
+        }
+        if (last && chars <= 1023) {
+            dst[0] = (byte) (0x30 + (chars >> 8));
+            dst[1] = (byte) chars;
+            return 2;
+        }
+        dst[0] = (byte) (last ? 'S' : 'R');
+        dst[1] = (byte) (chars >> 8);
+        dst[2] = (byte) chars;
+        return 3;
+    }
+
+    private void writeUtf8TailSlow(String value, int start, int end, byte[] scratch) {
+        int remainingUtf8 = 0;
+        for (int i = start; i < end; i++) {
+            char ch = value.charAt(i);
+            remainingUtf8 += ch < 0x80 ? 1 : (ch < 0x800 ? 2 : 3);
+        }
+        ensure(remainingUtf8);
+        int limit = scratch.length - 3;
+        int p = 0;
         for (int index = start; index < end; index++) {
             char current = value.charAt(index);
-            if (current < 0x80) {
-                buffer.put((byte) current);
-            } else if (current < 0x800) {
-                buffer.put((byte) (0xc0 | current >> 6));
-                buffer.put((byte) (0x80 | current & 0x3f));
-            } else {
-                buffer.put((byte) (0xe0 | current >> 12));
-                buffer.put((byte) (0x80 | current >> 6 & 0x3f));
-                buffer.put((byte) (0x80 | current & 0x3f));
+            if (p > limit) {
+                buffer.put(scratch, 0, p);
+                p = 0;
             }
+            if (current < 0x80) {
+                scratch[p++] = (byte) current;
+            } else if (current < 0x800) {
+                scratch[p++] = (byte) (0xc0 | (current >> 6));
+                scratch[p++] = (byte) (0x80 | (current & 0x3f));
+            } else {
+                scratch[p++] = (byte) (0xe0 | (current >> 12));
+                scratch[p++] = (byte) (0x80 | ((current >> 6) & 0x3f));
+                scratch[p++] = (byte) (0x80 | (current & 0x3f));
+            }
+        }
+        if (p > 0) {
+            buffer.put(scratch, 0, p);
         }
     }
 
@@ -455,7 +580,8 @@ public final class Hessian2Output {
 
     private int findClass(String typeName, String[] fields) {
         for (int index = 0; index < classCount; index++) {
-            if (classTypes[index].equals(typeName) && Arrays.equals(classFields[index], fields)) {
+            if ((classTypes[index] == typeName && classFields[index] == fields)
+                    || (classTypes[index].equals(typeName) && Arrays.equals(classFields[index], fields))) {
                 return index;
             }
         }
@@ -505,6 +631,12 @@ public final class Hessian2Output {
     }
 
     private void clearClassDefinitions() {
+        if (classCount != 0) {
+            clearClassDefinitionsSlow();
+        }
+    }
+
+    private void clearClassDefinitionsSlow() {
         if (classTypes.length > 64) {
             classTypes = new String[8];
             classFields = new String[8][];

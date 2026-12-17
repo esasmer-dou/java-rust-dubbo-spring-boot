@@ -1,9 +1,25 @@
 package com.reactor.rust.dubbo.runtime;
 
 import java.nio.ByteBuffer;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 public final class NativeDubboBridge {
     public static final int EXPECTED_ABI = 3;
+    private static final int FAST_CALL_SLOTS = 1024;
+    private static final int FAST_CALL_MASK = FAST_CALL_SLOTS - 1;
+    private static final AtomicLong NEXT_CALL_ID = new AtomicLong(1);
+    private static final AtomicReferenceArray<PendingAsyncCall<?>> FAST_CALLS =
+            new AtomicReferenceArray<>(FAST_CALL_SLOTS);
+    private static final ConcurrentHashMap<Long, PendingAsyncCall<?>> OVERFLOW_CALLS =
+            new ConcurrentHashMap<>();
+    private static final ThreadLocal<Hessian2Input> CALLBACK_INPUTS =
+            ThreadLocal.withInitial(Hessian2Input::new);
+    private static volatile boolean fastAsyncSupported = true;
+    private static volatile boolean invokeIntoSupported = true;
+    private static volatile boolean responseMetaSupported = true;
 
     private NativeDubboBridge() {
     }
@@ -61,6 +77,15 @@ public final class NativeDubboBridge {
         return takeResponse(handle);
     }
 
+    static NativeResponse invokeIntLazy(int clientId, int methodId, int value, int timeoutMs, int maxItems) {
+        ensureLoaded();
+        long handle = nativeInvokeInt(clientId, methodId, value, timeoutMs);
+        if (handle <= 0) {
+            throw new DubboNativeException("Native Dubbo invocation failed without a response handle");
+        }
+        return takeLazyResponse(handle, maxItems);
+    }
+
     public static NativeResponse invoke(int clientId, int methodId, ByteBuffer request,
                                         int requestLength, int timeoutMs) {
         ensureLoaded();
@@ -74,6 +99,46 @@ public final class NativeDubboBridge {
         return takeResponse(handle);
     }
 
+    static NativeResponse invokeLazy(int clientId, int methodId, ByteBuffer request,
+                                     int requestLength, int timeoutMs, int maxItems) {
+        ensureLoaded();
+        if (!request.isDirect()) {
+            throw new IllegalArgumentException("request must be a direct ByteBuffer");
+        }
+        long handle = nativeInvoke(clientId, methodId, request, requestLength, timeoutMs);
+        if (handle <= 0) {
+            throw new DubboNativeException("Native Dubbo invocation failed without a response handle");
+        }
+        return takeLazyResponse(handle, maxItems);
+    }
+
+    /**
+     * Single-JNI-call sync fast path writing directly into {@code responseOut} when the payload fits.
+     * Returns a negative packed {@code (1L<<63 | status<<32 | len)} on inline hit, a positive
+     * {@code NativeResponse} handle on overflow, or {@code 0L} when the loaded native library does
+     * not export {@code nativeInvokeInto} (caller falls back to {@link #invoke}).
+     */
+    static long invokeInto(int clientId, int methodId, ByteBuffer request,
+                           int requestLength, ByteBuffer responseOut, int timeoutMs) {
+        if (!invokeIntoSupported) {
+            return 0L;
+        }
+        ensureLoaded();
+        if (!request.isDirect() || !responseOut.isDirect()) {
+            throw new IllegalArgumentException("request and responseOut must be direct ByteBuffers");
+        }
+        try {
+            long result = nativeInvokeInto(clientId, methodId, request, requestLength, responseOut, timeoutMs);
+            if (result == 0L) {
+                throw new DubboNativeException("Native Dubbo invocation failed without a response");
+            }
+            return result;
+        } catch (UnsatisfiedLinkError missing) {
+            invokeIntoSupported = false;
+            return 0L;
+        }
+    }
+
     public static void invokeAsync(int clientId, int methodId, ByteBuffer request,
                                    int requestLength, int timeoutMs,
                                    NativeDubboAsyncCallback callback) {
@@ -85,6 +150,127 @@ public final class NativeDubboBridge {
             throw new IllegalArgumentException("callback must not be null");
         }
         nativeInvokeAsync(clientId, methodId, request, requestLength, timeoutMs, callback);
+    }
+
+    static <T> CompletableFuture<T> invokeAsyncFast(
+            int clientId, int methodId, ByteBuffer request, int requestLength,
+            int timeoutMs, int maxCollectionItems, NativeResponseDecoder<T> decoder) {
+        if (!fastAsyncSupported) {
+            return null;
+        }
+        ensureLoaded();
+        if (!request.isDirect()) {
+            throw new IllegalArgumentException("request must be a direct ByteBuffer");
+        }
+        long callId = NEXT_CALL_ID.getAndIncrement();
+        PendingAsyncCall<T> pending = new PendingAsyncCall<>(callId, maxCollectionItems, decoder);
+        registerPendingAsyncCall(pending);
+        try {
+            nativeInvokeAsyncById(clientId, methodId, request, requestLength, timeoutMs, callId);
+            return pending;
+        } catch (UnsatisfiedLinkError missing) {
+            takePendingAsyncCall(callId);
+            fastAsyncSupported = false;
+            return null;
+        } catch (Throwable error) {
+            takePendingAsyncCall(callId);
+            pending.completeExceptionally(error);
+            return pending;
+        }
+    }
+
+    private static void registerPendingAsyncCall(PendingAsyncCall<?> pending) {
+        int slot = (int) pending.callId & FAST_CALL_MASK;
+        if (!FAST_CALLS.compareAndSet(slot, null, pending)) {
+            OVERFLOW_CALLS.put(pending.callId, pending);
+        }
+    }
+
+    private static PendingAsyncCall<?> takePendingAsyncCall(long callId) {
+        int slot = (int) callId & FAST_CALL_MASK;
+        PendingAsyncCall<?> candidate = FAST_CALLS.get(slot);
+        if (candidate != null && candidate.callId == callId
+                && FAST_CALLS.compareAndSet(slot, candidate, null)) {
+            return candidate;
+        }
+        return takePendingAsyncCallSlow(callId);
+    }
+
+    private static PendingAsyncCall<?> takePendingAsyncCallSlow(long callId) {
+        return OVERFLOW_CALLS.isEmpty() ? null : OVERFLOW_CALLS.remove(callId);
+    }
+
+    /** Invoked by native callback workers when a response fits in the worker-pinned slab. */
+    static void onAsyncCompleteInline(long callId, int status, ByteBuffer slab, int length) {
+        PendingAsyncCall<?> call = takePendingAsyncCall(callId);
+        if (call == null) {
+            return;
+        }
+        Hessian2Input input = CALLBACK_INPUTS.get();
+        try {
+            input.attachDirect(slab, length, call.maxCollectionItems);
+            call.completeFromInput(status, input);
+        } catch (Throwable error) {
+            call.completeExceptionally(error);
+        } finally {
+            input.detach();
+        }
+    }
+
+    /** Invoked by native callback workers for responses larger than the worker-pinned slab. */
+    static void onAsyncCompleteHandle(long callId, long responseHandle) {
+        PendingAsyncCall<?> call = takePendingAsyncCall(callId);
+        if (call == null) {
+            releaseResponse(responseHandle);
+            return;
+        }
+        Hessian2Input input = CALLBACK_INPUTS.get();
+        try (NativeResponse response = takeResponse(responseHandle)) {
+            response.attachTo(input, call.maxCollectionItems);
+            call.completeFromInput(response.status(), input);
+        } catch (Throwable error) {
+            call.completeExceptionally(error);
+        } finally {
+            input.detach();
+        }
+    }
+
+    /** Invoked by native callback workers when an async invocation fails or times out. */
+    static void onAsyncFail(long callId, String message) {
+        PendingAsyncCall<?> call = takePendingAsyncCall(callId);
+        if (call != null) {
+            call.completeExceptionally(new DubboNativeException(message));
+        }
+    }
+
+    private static final class PendingAsyncCall<T> extends CompletableFuture<T> {
+        final long callId;
+        final int maxCollectionItems;
+        final NativeResponseDecoder<T> decoder;
+
+        PendingAsyncCall(long callId, int maxCollectionItems, NativeResponseDecoder<T> decoder) {
+            this.callId = callId;
+            this.maxCollectionItems = maxCollectionItems;
+            this.decoder = decoder;
+        }
+
+        void completeFromInput(int status, Hessian2Input input) {
+            if (status != 20) {
+                failFromStatus(status, input);
+                return;
+            }
+            complete(decoder.decode(input));
+        }
+
+        private void failFromStatus(int status, Hessian2Input input) {
+            String message;
+            try {
+                message = input.readString();
+            } catch (RuntimeException ignored) {
+                message = "Dubbo provider returned status " + status;
+            }
+            completeExceptionally(new DubboNativeException(message));
+        }
     }
 
     public static void closeClient(int clientId) {
@@ -183,6 +369,48 @@ public final class NativeDubboBridge {
         return nativeMetricsJson();
     }
 
+    static NativeResponse takeLazyResponse(long handle, int maxItems) {
+        if (handle <= 0) {
+            throw new DubboNativeException("Native Dubbo response handle is invalid");
+        }
+        if (!responseMetaSupported) {
+            return takeResponse(handle);
+        }
+        boolean transferred = false;
+        try {
+            long packed;
+            try {
+                packed = nativeResponseMeta(handle, maxItems);
+            } catch (UnsatisfiedLinkError olderNative) {
+                responseMetaSupported = false;
+                NativeResponse fallback = takeResponse(handle);
+                transferred = true;
+                return fallback;
+            }
+            if (packed == 0L) {
+                NativeResponse fallback = takeResponse(handle);
+                transferred = true;
+                return fallback;
+            }
+            int fastKind = (int) ((packed >>> 48) & 0xFL);
+            int status = (int) ((packed >>> 32) & 0xFFFFL);
+            int length = (int) (packed & 0xFFFF_FFFFL);
+            NativeResponse response = new NativeResponse(handle, status, length, fastKind);
+            transferred = true;
+            return response;
+        } finally {
+            if (!transferred) nativeReleaseResponse(handle);
+        }
+    }
+
+    static ByteBuffer fetchResponseBuffer(long handle) {
+        ByteBuffer body = nativeResponseBuffer(handle);
+        if (body == null) {
+            throw new DubboNativeException("Native Dubbo response body is unavailable");
+        }
+        return body;
+    }
+
     static NativeResponse takeResponse(long handle) {
         if (handle <= 0) {
             throw new DubboNativeException("Native Dubbo response handle is invalid");
@@ -247,14 +475,21 @@ public final class NativeDubboBridge {
                                                     String method, String descriptor);
     private static native long nativeInvoke(int clientId, int methodId, ByteBuffer request,
                                             int requestLength, int timeoutMs);
+    private static native long nativeInvokeInto(int clientId, int methodId, ByteBuffer request,
+                                                int requestLength, ByteBuffer responseOut,
+                                                int timeoutMs);
     private static native void nativeInvokeAsync(int clientId, int methodId, ByteBuffer request,
                                                  int requestLength, int timeoutMs,
                                                  NativeDubboAsyncCallback callback);
+    private static native void nativeInvokeAsyncById(int clientId, int methodId, ByteBuffer request,
+                                                     int requestLength, int timeoutMs,
+                                                     long callId);
     private static native void nativeRegisterScalarMethod(int clientId, int methodId,
                                                            String method, String descriptor);
     private static native void nativeRegisterIntMethod(int clientId, int methodId,
                                                         String method, String descriptor);
     private static native long nativeInvokeInt(int clientId, int methodId, int value, int timeoutMs);
+    private static native long nativeResponseMeta(long responseHandle, int maxItems);
     private static native int nativeResponseStatus(long responseHandle);
     private static native ByteBuffer nativeResponseBuffer(long responseHandle);
     private static native void nativeReleaseResponse(long responseHandle);

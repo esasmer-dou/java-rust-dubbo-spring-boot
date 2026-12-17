@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -27,14 +28,24 @@ public final class Hessian2Input {
     private static final String[] DATE_FIELDS = {"year", "month", "day"};
     private static final String[] TIME_FIELDS = {"hour", "minute", "second", "nano"};
     private static final String[] DATE_TIME_FIELDS = {"date", "time"};
+    private static final byte[] BIG_DECIMAL_DEF = Hessian2Output.encodeClassDefinition(BIG_DECIMAL, VALUE_FIELD);
+    private static final byte[] LOCAL_DATE_DEF = Hessian2Output.encodeClassDefinition(LOCAL_DATE_HANDLE, DATE_FIELDS);
+    private static final byte[] LOCAL_TIME_DEF = Hessian2Output.encodeClassDefinition(LOCAL_TIME_HANDLE, TIME_FIELDS);
+    private static final byte[] LOCAL_DATE_TIME_DEF = Hessian2Output.encodeClassDefinition(LOCAL_DATE_TIME_HANDLE, DATE_TIME_FIELDS);
     private static final Object UNRESOLVED_REFERENCE = new Object();
     private static final String[] NO_CLASS_TYPES = new String[0];
     private static final String[][] NO_CLASS_FIELDS = new String[0][];
+    private static final boolean[] NO_CLASS_CANONICAL = new boolean[0];
+    private static final int STRING_SCRATCH_INITIAL_BYTES = 512;
+    private static final int STRING_SCRATCH_MAX_BYTES = 4_096;
 
     private ByteBuffer buffer;
     // Direct JSON owns separate class tables; ordinary decoding creates these on demand.
     private String[] classTypes = NO_CLASS_TYPES;
     private String[][] classFields = NO_CLASS_FIELDS;
+    private boolean[] classCanonical = NO_CLASS_CANONICAL;
+    private String[] lastIncomingFields;
+    private byte[] stringScratch;
     private int classCount;
     private List<String> types;
     private List<Object> references;
@@ -54,6 +65,26 @@ public final class Hessian2Input {
         attach(source, length, collectionLimit, true);
     }
 
+    /**
+     * Attaches directly to a thread-owned direct buffer without allocating a duplicate view.
+     * Callers guarantee exclusive thread ownership of {@code source} until {@link #detach()}.
+     */
+    void attachDirect(ByteBuffer source, int length, int collectionLimit) {
+        if (source == null || !source.isDirect()) {
+            throw new IllegalArgumentException("Hessian input requires a direct ByteBuffer");
+        }
+        if (length < 0 || length > source.capacity()) {
+            throw new IllegalArgumentException("Invalid Hessian input length " + length);
+        }
+        clearSessionState();
+        if (source.order() != ByteOrder.BIG_ENDIAN) {
+            source.order(ByteOrder.BIG_ENDIAN);
+        }
+        source.clear().limit(length);
+        buffer = source;
+        maxCollectionItems = collectionLimit;
+    }
+
     private void attach(ByteBuffer source, int length, int collectionLimit, boolean readOnly) {
         if (source == null || !source.isDirect()) {
             throw new IllegalArgumentException("Hessian input requires a direct ByteBuffer");
@@ -62,8 +93,12 @@ public final class Hessian2Input {
             throw new IllegalArgumentException("Invalid Hessian input length " + length);
         }
         clearSessionState();
-        buffer = (readOnly ? source.asReadOnlyBuffer() : source.duplicate()).order(ByteOrder.BIG_ENDIAN);
-        buffer.clear().limit(length);
+        ByteBuffer view = readOnly ? source.asReadOnlyBuffer() : source.duplicate();
+        if (view.order() != ByteOrder.BIG_ENDIAN) {
+            view.order(ByteOrder.BIG_ENDIAN);
+        }
+        view.clear().limit(length);
+        buffer = view;
         maxCollectionItems = collectionLimit;
     }
 
@@ -155,6 +190,15 @@ public final class Hessian2Input {
         if (readNull()) {
             return null;
         }
+        byte firstTag = get();
+        if (isLastBinaryChunk(firstTag)) {
+            int length = readBinaryChunkLength(buffer, firstTag);
+            require(length);
+            byte[] output = new byte[length];
+            buffer.get(output, 0, length);
+            return output;
+        }
+        buffer.position(buffer.position() - 1);
         ByteBuffer scan = buffer.duplicate();
         int total = scanBinaryLength(scan);
         byte[] output = new byte[total];
@@ -289,21 +333,88 @@ public final class Hessian2Input {
     }
 
     public String[] readObjectFields(String expectedType) {
-        ObjectDescriptor descriptor = readObjectDescriptor();
-        if (!descriptor.typeName().equals(expectedType)) {
+        int classRef = readObjectClassRef();
+        String actualType = classTypes[classRef];
+        if (!actualType.equals(expectedType)) {
             throw new DubboCodecException("Hessian object type mismatch. Expected " + expectedType
-                    + " but received " + descriptor.typeName());
+                    + " but received " + actualType);
         }
         reserveReference();
-        return descriptor.fields();
+        return classFields[classRef];
     }
 
-    private ObjectDescriptor readObjectDescriptor() {
+    /**
+     * Fast-path object header reader for generated DTO codecs. Matches canonical Hessian2 {@code 'C'}
+     * class-definition bytes directly in the direct buffer without allocating type/field Strings.
+     * Returns {@code true} when the incoming object fields match {@code expectedFields} positionally;
+     * returns {@code false} (storing incoming fields in {@link #lastObjectFields()}) when schema drift
+     * or non-canonical encoding requires the field-name dispatch fallback.
+     */
+    public boolean readCanonicalObject(String expectedType, byte[] canonicalDef, String[] expectedFields) {
+        byte tag = peek();
+        if (tag == 'C') {
+            int pos = buffer.position();
+            if (buffer.remaining() >= canonicalDef.length && matchesCanonicalDef(pos, canonicalDef)) {
+                buffer.position(pos + canonicalDef.length);
+                appendClassDefinition(expectedType, expectedFields, true);
+            } else {
+                buffer.get();
+                readClassDefinition();
+            }
+            tag = get();
+        } else {
+            buffer.get();
+        }
+        int classRef = decodeObjectClassRef(tag);
+        if (classCanonical[classRef] && classTypes[classRef] == expectedType) {
+            reserveReference();
+            return true;
+        }
+        String actualType = classTypes[classRef];
+        if (!actualType.equals(expectedType)) {
+            throw new DubboCodecException("Hessian object type mismatch. Expected " + expectedType
+                    + " but received " + actualType);
+        }
+        reserveReference();
+        lastIncomingFields = classFields[classRef];
+        return false;
+    }
+
+    public String[] lastObjectFields() {
+        return lastIncomingFields;
+    }
+
+    private boolean matchesCanonicalDef(int pos, byte[] canonicalDef) {
+        int len = canonicalDef.length;
+        if (len == 0) {
+            return true;
+        }
+        if (buffer.get(pos) != canonicalDef[0] || buffer.get(pos + len - 1) != canonicalDef[len - 1]) {
+            return false;
+        }
+        if (len <= STRING_SCRATCH_MAX_BYTES) {
+            byte[] scratch = scratchForString(len);
+            buffer.get(pos, scratch, 0, len);
+            return Arrays.equals(scratch, 0, len, canonicalDef, 0, len);
+        }
+        for (int i = 1; i < len - 1; i++) {
+            if (buffer.get(pos + i) != canonicalDef[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private int readObjectClassRef() {
         byte tag = get();
         if (tag == 'C') {
             readClassDefinition();
             tag = get();
         }
+        return decodeObjectClassRef(tag);
+    }
+
+    private int decodeObjectClassRef(byte tag) {
         int classRef;
         int unsigned = tag & 0xff;
         if (unsigned >= 0x60 && unsigned <= 0x6f) {
@@ -316,6 +427,11 @@ public final class Hessian2Input {
         if (classRef < 0 || classRef >= classCount) {
             throw new DubboCodecException("Unknown Hessian class reference " + classRef);
         }
+        return classRef;
+    }
+
+    private ObjectDescriptor readObjectDescriptor() {
+        int classRef = readObjectClassRef();
         return new ObjectDescriptor(classTypes[classRef], classFields[classRef]);
     }
 
@@ -325,7 +441,13 @@ public final class Hessian2Input {
         }
         if (isReference()) return (BigDecimal) readReference();
         int reference = referenceCount();
-        expectObject(BIG_DECIMAL, VALUE_FIELD);
+        if (!readCanonicalObject(BIG_DECIMAL, BIG_DECIMAL_DEF, VALUE_FIELD)) {
+            if (!Arrays.equals(lastIncomingFields, VALUE_FIELD)) {
+                throw new DubboCodecException("Hessian object schema mismatch. Expected " + BIG_DECIMAL
+                        + Arrays.toString(VALUE_FIELD) + " but received "
+                        + Arrays.toString(lastIncomingFields));
+            }
+        }
         return completeReference(reference, new BigDecimal(readString()));
     }
 
@@ -351,7 +473,13 @@ public final class Hessian2Input {
         }
         if (isReference()) return (LocalDate) readReference();
         int reference = referenceCount();
-        String[] fields = readObjectFields(LOCAL_DATE_HANDLE);
+        if (readCanonicalObject(LOCAL_DATE_HANDLE, LOCAL_DATE_DEF, DATE_FIELDS)) {
+            int year = readInt();
+            int month = readInt();
+            int day = readInt();
+            return completeReference(reference, LocalDate.of(year, month, day));
+        }
+        String[] fields = lastIncomingFields;
         int year = 0;
         int month = 0;
         int day = 0;
@@ -372,7 +500,14 @@ public final class Hessian2Input {
         }
         if (isReference()) return (LocalTime) readReference();
         int reference = referenceCount();
-        String[] fields = readObjectFields(LOCAL_TIME_HANDLE);
+        if (readCanonicalObject(LOCAL_TIME_HANDLE, LOCAL_TIME_DEF, TIME_FIELDS)) {
+            int hour = readInt();
+            int minute = readInt();
+            int second = readInt();
+            int nano = readInt();
+            return completeReference(reference, LocalTime.of(hour, minute, second, nano));
+        }
+        String[] fields = lastIncomingFields;
         int hour = 0;
         int minute = 0;
         int second = 0;
@@ -395,7 +530,15 @@ public final class Hessian2Input {
         }
         if (isReference()) return (LocalDateTime) readReference();
         int reference = referenceCount();
-        String[] fields = readObjectFields(LOCAL_DATE_TIME_HANDLE);
+        if (readCanonicalObject(LOCAL_DATE_TIME_HANDLE, LOCAL_DATE_TIME_DEF, DATE_TIME_FIELDS)) {
+            LocalDate date = readLocalDate();
+            LocalTime time = readLocalTime();
+            if (date == null || time == null) {
+                throw new DubboCodecException("Incomplete Hessian LocalDateTime handle");
+            }
+            return completeReference(reference, LocalDateTime.of(date, time));
+        }
+        String[] fields = lastIncomingFields;
         LocalDate date = null;
         LocalTime time = null;
         for (String field : fields) {
@@ -647,29 +790,42 @@ public final class Hessian2Input {
     }
 
     private void clearSessionState() {
-        if (classTypes.length > 64) {
-            classTypes = NO_CLASS_TYPES;
-            classFields = NO_CLASS_FIELDS;
-        } else {
-            Arrays.fill(classTypes, 0, classCount, null);
-            Arrays.fill(classFields, 0, classCount, null);
+        if (classCount != 0 || types != null || referenceSize != 0 || streamingReferencePrefix >= 0) {
+            clearSessionStateSlow();
         }
-        classCount = 0;
+    }
+
+    private void clearSessionStateSlow() {
+        if (classCount != 0) {
+            if (classTypes.length > 64) {
+                classTypes = NO_CLASS_TYPES;
+                classFields = NO_CLASS_FIELDS;
+                classCanonical = NO_CLASS_CANONICAL;
+            } else {
+                Arrays.fill(classTypes, 0, classCount, null);
+                Arrays.fill(classFields, 0, classCount, null);
+                Arrays.fill(classCanonical, 0, classCount, false);
+            }
+            classCount = 0;
+        }
+        lastIncomingFields = null;
 
         if (types != null) {
             if (types.size() > 64) types = null;
-            else types.clear();
+            else if (!types.isEmpty()) types.clear();
         }
 
-        if (references != null) {
-            if (referenceSize > 1_024 || oversizedReferenceWindow) references = null;
-            else references.clear();
+        if (referenceSize != 0 || streamingReferencePrefix >= 0) {
+            if (references != null) {
+                if (referenceSize > 1_024 || oversizedReferenceWindow) references = null;
+                else references.clear();
+            }
+            firstReference = null;
+            referenceSize = 0;
+            streamingReferencePrefix = -1;
+            discardedReferences = 0;
+            oversizedReferenceWindow = false;
         }
-        firstReference = null;
-        referenceSize = 0;
-        streamingReferencePrefix = -1;
-        discardedReferences = 0;
-        oversizedReferenceWindow = false;
     }
 
     private int readIntTag(byte tag) {
@@ -691,42 +847,151 @@ public final class Hessian2Input {
     }
 
     private String readStringTag(byte firstTag) {
-        StringBuilder output = new StringBuilder();
-        byte tag = firstTag;
+        int unsigned = firstTag & 0xff;
+        int chars;
+        boolean last;
+        if (unsigned <= 0x1f) {
+            chars = unsigned;
+            last = true;
+        } else if (unsigned >= 0x30 && unsigned <= 0x33) {
+            chars = ((unsigned - 0x30) << 8) + unsigned(get());
+            last = true;
+        } else if (firstTag == 'R' || firstTag == 'S') {
+            require(2);
+            chars = Short.toUnsignedInt(buffer.getShort());
+            last = firstTag == 'S';
+        } else {
+            throw unexpected("string", firstTag);
+        }
+
+        if (last) {
+            if (chars == 0) {
+                return "";
+            }
+            // Fast path for single-chunk ASCII strings: 1 bounds check + 1 bulk read -> Compact String.
+            require(chars);
+            int pos = buffer.position();
+            byte[] ascii = scratchForString(chars);
+            buffer.get(pos, ascii, 0, chars);
+            int or = 0;
+            for (int i = 0; i < chars; i++) {
+                or |= ascii[i];
+            }
+            if ((or & 0x80) == 0) {
+                buffer.position(pos + chars);
+                return decodeAsciiString(ascii, chars);
+            }
+            return readNonAsciiStringSlow(ascii, pos, chars);
+        }
+        return readMultiChunkStringSlow(chars);
+    }
+
+    private byte[] scratchForString(int chars) {
+        if (chars > STRING_SCRATCH_MAX_BYTES) {
+            return new byte[chars];
+        }
+        byte[] scratch = stringScratch;
+        if (scratch != null && scratch.length >= chars) {
+            return scratch;
+        }
+        int next = Math.max(STRING_SCRATCH_INITIAL_BYTES,
+                Math.min(STRING_SCRATCH_MAX_BYTES, Integer.highestOneBit(Math.max(chars - 1, 1)) << 1));
+        scratch = new byte[next];
+        stringScratch = scratch;
+        return scratch;
+    }
+
+    private static final class CharScratchHolder {
+        private static final int MAX_RETAINED_CHARS = 1_024;
+        private static final ThreadLocal<char[]> SCRATCH = new ThreadLocal<>();
+
+        private static char[] borrow(int chars) {
+            if (chars > MAX_RETAINED_CHARS) {
+                return new char[chars];
+            }
+            char[] scratch = SCRATCH.get();
+            if (scratch != null && scratch.length >= chars) {
+                return scratch;
+            }
+            int next = Math.max(128,
+                    Math.min(MAX_RETAINED_CHARS, Integer.highestOneBit(Math.max(chars - 1, 1)) << 1));
+            scratch = new char[next];
+            SCRATCH.set(scratch);
+            return scratch;
+        }
+    }
+
+    private String readNonAsciiStringSlow(byte[] ascii, int pos, int chars) {
+        char[] out = CharScratchHolder.borrow(chars);
+        int prefix = 0;
+        while (prefix < chars && (ascii[prefix] & 0x80) == 0) {
+            out[prefix] = (char) ascii[prefix];
+            prefix++;
+        }
+        buffer.position(pos + prefix);
+        int idx = prefix;
+        while (idx < chars) {
+            int current = unsigned(get());
+            if (current < 0x80) {
+                out[idx++] = (char) current;
+            } else if ((current & 0xe0) == 0xc0) {
+                out[idx++] = (char) ((current & 0x1f) << 6 | unsigned(get()) & 0x3f);
+            } else if ((current & 0xf0) == 0xe0) {
+                out[idx++] = (char) ((current & 0x0f) << 12
+                        | (unsigned(get()) & 0x3f) << 6 | unsigned(get()) & 0x3f);
+            } else {
+                throw new DubboCodecException("Unsupported Hessian UTF-8 sequence");
+            }
+        }
+        return new String(out, 0, chars);
+    }
+
+    private String readMultiChunkStringSlow(int chars) {
+        StringBuilder output = new StringBuilder(Math.max(16, chars));
+        appendUtf8Chars(output, chars);
         while (true) {
-            int unsigned = tag & 0xff;
-            int chars;
-            boolean last;
-            if (unsigned <= 0x1f) {
-                chars = unsigned;
-                last = true;
-            } else if (unsigned >= 0x30 && unsigned <= 0x33) {
-                chars = ((unsigned - 0x30) << 8) + unsigned(get());
-                last = true;
+            byte tag = get();
+            int chunkUnsigned = tag & 0xff;
+            int chunkChars;
+            boolean chunkLast;
+            if (chunkUnsigned <= 0x1f) {
+                chunkChars = chunkUnsigned;
+                chunkLast = true;
+            } else if (chunkUnsigned >= 0x30 && chunkUnsigned <= 0x33) {
+                chunkChars = ((chunkUnsigned - 0x30) << 8) + unsigned(get());
+                chunkLast = true;
             } else if (tag == 'R' || tag == 'S') {
                 require(2);
-                chars = Short.toUnsignedInt(buffer.getShort());
-                last = tag == 'S';
+                chunkChars = Short.toUnsignedInt(buffer.getShort());
+                chunkLast = tag == 'S';
             } else {
                 throw unexpected("string", tag);
             }
-            for (int index = 0; index < chars; index++) {
-                int current = unsigned(get());
-                if (current < 0x80) {
-                    output.append((char) current);
-                } else if ((current & 0xe0) == 0xc0) {
-                    output.append((char) ((current & 0x1f) << 6 | unsigned(get()) & 0x3f));
-                } else if ((current & 0xf0) == 0xe0) {
-                    output.append((char) ((current & 0x0f) << 12
-                            | (unsigned(get()) & 0x3f) << 6 | unsigned(get()) & 0x3f));
-                } else {
-                    throw new DubboCodecException("Unsupported Hessian UTF-8 sequence");
-                }
-            }
-            if (last) {
+            appendUtf8Chars(output, chunkChars);
+            if (chunkLast) {
                 return output.toString();
             }
-            tag = get();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static String decodeAsciiString(byte[] ascii, int length) {
+        return new String(ascii, 0, 0, length);
+    }
+
+    private void appendUtf8Chars(StringBuilder output, int chars) {
+        for (int index = 0; index < chars; index++) {
+            int current = unsigned(get());
+            if (current < 0x80) {
+                output.append((char) current);
+            } else if ((current & 0xe0) == 0xc0) {
+                output.append((char) ((current & 0x1f) << 6 | unsigned(get()) & 0x3f));
+            } else if ((current & 0xf0) == 0xe0) {
+                output.append((char) ((current & 0x0f) << 12
+                        | (unsigned(get()) & 0x3f) << 6 | unsigned(get()) & 0x3f));
+            } else {
+                throw new DubboCodecException("Unsupported Hessian UTF-8 sequence");
+            }
         }
     }
 
@@ -740,17 +1005,22 @@ public final class Hessian2Input {
         for (int index = 0; index < fieldCount; index++) {
             fields[index] = readString();
         }
+        appendClassDefinition(type, fields, false);
+    }
+
+    private void appendClassDefinition(String type, String[] fields, boolean canonical) {
         if (classTypes.length == 0) {
-            String[] newTypes = new String[8];
-            String[][] newFields = new String[8][];
-            classTypes = newTypes;
-            classFields = newFields;
+            classTypes = new String[8];
+            classFields = new String[8][];
+            classCanonical = new boolean[8];
         } else if (classCount == classTypes.length) {
             classTypes = Arrays.copyOf(classTypes, classCount * 2);
             classFields = Arrays.copyOf(classFields, classCount * 2);
+            classCanonical = Arrays.copyOf(classCanonical, classCount * 2);
         }
         classTypes[classCount] = type;
         classFields[classCount] = fields;
+        classCanonical[classCount] = canonical;
         classCount++;
     }
 
