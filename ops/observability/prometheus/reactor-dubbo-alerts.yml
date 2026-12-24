@@ -1,0 +1,48 @@
+groups:
+  - name: reactor-dubbo-spring-boot
+    interval: 30s
+    rules:
+      - alert: ReactorDubboJniPanicDetected
+        expr: increase(reactor_dubbo_native_jni_panics_caught_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          component: java-rust-dubbo-spring-boot
+        annotations:
+          summary: "Rust Dubbo JNI panic caught on {{ $labels.instance }}"
+          description: "{{ $value }} panic(s) caught at the Dubbo native JNI boundary in the last 5m."
+
+      - alert: ReactorDubboJniInvalidArgsSpike
+        expr: increase(reactor_dubbo_native_jni_invalid_args_total[5m]) > 10
+        for: 1m
+        labels:
+          severity: warning
+          component: java-rust-dubbo-spring-boot
+        annotations:
+          summary: "Rust Dubbo JNI invalid argument rejections on {{ $labels.instance }}"
+          description: "{{ $value }} invalid JNI boundary arguments rejected in the last 5m."
+
+      - alert: ReactorDubboSpringBootWireBudgetHigh
+        expr: |
+          (reactor_dubbo_native_provider_wire_bytes_used / clamp_min(reactor_dubbo_native_provider_wire_bytes_limit, 1) > 0.85)
+          or (increase(reactor_dubbo_native_provider_wire_rejections_total[5m]) > 0)
+        for: 3m
+        labels:
+          severity: warning
+          component: java-rust-dubbo-spring-boot
+        annotations:
+          summary: "Dubbo Spring Boot provider wire budget saturated on {{ $labels.instance }}"
+          description: "In-flight provider wire bytes exceeded 85% of limit or rejected requests."
+
+      - alert: ReactorDubboSpringBootTimeoutSpike
+        expr: |
+          increase(reactor_dubbo_native_client_permit_timeouts_total[5m]) > 0
+          or increase(reactor_dubbo_native_client_queue_timeouts_total[5m]) > 0
+          or increase(reactor_dubbo_native_client_response_timeouts_total[5m]) > 0
+        for: 3m
+        labels:
+          severity: warning
+          component: java-rust-dubbo-spring-boot
+        annotations:
+          summary: "Dubbo Spring Boot native client timeouts on {{ $labels.instance }}"
+          description: "Client permit, queue, or response timeouts observed over the last 5m."

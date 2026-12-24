@@ -415,5 +415,6 @@ reactor:
 
 ## Bağlantılar ve Lisans
 
+- [Grafana Panosu](ops/observability/grafana/reactor-dubbo-spring-boot.json) · [Prometheus Alarmları](ops/observability/prometheus/reactor-dubbo-alerts.yml)
 - [Sürüm Notları (0.16.0)](RELEASE_NOTES.tr.md) · [Değişiklik Günlüğü](CHANGELOG.tr.md) · [Üçüncü Parti Bildirimleri](THIRD_PARTY_NOTICES)
 - [Apache License 2.0](LICENSE) ile lisanslanmıştır.
