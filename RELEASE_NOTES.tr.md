@@ -1,3 +1,15 @@
+# 0.16.0
+
+Yayın tarihi: 2026-12-23
+
+ABI 3 üzerinde native Dubbo FFI/Hessian2 güvenliğini sertleştirir, Micrometer entegrasyonu ve otomatik public mirror eşitlemesi ekler.
+
+- **FFI ve Hessian2 Güvenliği:** 27 JNI export'u sarıldı, Hessian2 derinlik sınırı (128) kondu ve 4 fuzz hedefi eklendi.
+- **Micrometer ve Bütçeler:** Micrometer `MeterBinder` ile 41 native metrik açıldı; `bytes/req` ve GC kapıları eklendi.
+- **Release Eşitleme:** Temiz public mirror senkronizasyonu eklendi; platform 4.17.0, Dubbo 0.17.0 ve agent 0.11.0 ile uyumludur.
+
+---
+
 # 0.15.0
 
 Yayın tarihi: 2026-12-17

@@ -1,2 +1,3 @@
 com.reactor.rust.dubbo.spring.RustDubboAutoConfiguration
 com.reactor.rust.dubbo.spring.RustDubboActuatorAutoConfiguration
+com.reactor.rust.dubbo.spring.RustDubboMetricsAutoConfiguration

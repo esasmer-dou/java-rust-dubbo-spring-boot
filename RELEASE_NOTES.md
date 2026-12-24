@@ -1,3 +1,15 @@
+# 0.16.0
+
+Release date: 2026-12-23
+
+Hardens native Dubbo FFI/Hessian2 safety, adds Micrometer auto-configuration, and automates public mirror sync on ABI 3.
+
+- **FFI & Hessian2 Safety:** Guards 27 JNI exports, caps Hessian2 nesting depth (128), and adds 4 parser fuzz targets.
+- **Micrometer & Budgets:** Exposes 41 native metrics via optional Micrometer `MeterBinder` and enforces `bytes/req` + GC gates.
+- **Release Sync:** Automates clean public mirror sync; aligns with platform 4.17.0, Dubbo 0.17.0, and agent 0.11.0.
+
+---
+
 # 0.15.0
 
 Release date: 2026-12-17
