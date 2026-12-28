@@ -21,7 +21,7 @@ final class ProviderKeepAlive {
             return;
         }
         CountDownLatch latch = new CountDownLatch(1);
-        Thread keepAlive = new Thread(null, () -> awaitRelease(latch), THREAD_NAME, 64 * 1024L, false);
+        Thread keepAlive = new Thread(null, new KeepAliveTask(latch), THREAD_NAME, 64 * 1024L, false);
         keepAlive.setDaemon(false);
         keepAlive.start();
         release = latch;
@@ -41,13 +41,22 @@ final class ProviderKeepAlive {
         return thread != null && thread.isAlive();
     }
 
-    private static void awaitRelease(CountDownLatch latch) {
-        while (true) {
-            try {
-                latch.await();
-                return;
-            } catch (InterruptedException ignored) {
-                // Only the lifecycle releases the provider; stray interrupts do not end serving.
+    private static final class KeepAliveTask implements Runnable {
+        private final CountDownLatch latch;
+
+        private KeepAliveTask(CountDownLatch latch) {
+            this.latch = latch;
+        }
+
+        @Override
+        public void run() {
+            while (true) {
+                try {
+                    latch.await();
+                    return;
+                } catch (InterruptedException ignored) {
+                    // Only the lifecycle releases the provider; stray interrupts do not end serving.
+                }
             }
         }
     }

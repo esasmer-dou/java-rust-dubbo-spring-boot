@@ -59,7 +59,9 @@ public final class RustDubboProperties {
     DubboClientRoutingOptions clientRoutingOptions() {
         DubboClientOptions defaults = clientOptions();
         Map<DubboClientKey, DubboClientOptions> routes = new LinkedHashMap<>();
-        consumer.routes.forEach((name, route) -> {
+        for (Map.Entry<String, ConsumerRoute> entry : consumer.routes.entrySet()) {
+            String name = entry.getKey();
+            ConsumerRoute route = entry.getValue();
             if (name == null || name.isBlank()) {
                 throw new IllegalArgumentException("Dubbo consumer route name must not be blank");
             }
@@ -69,7 +71,7 @@ public final class RustDubboProperties {
                 throw new IllegalArgumentException(
                         "Duplicate Dubbo consumer route for " + key + " (route " + name + ")");
             }
-        });
+        }
         return new DubboClientRoutingOptions(defaults, routes, consumer.requireExplicitRoutes);
     }
 
@@ -80,7 +82,9 @@ public final class RustDubboProperties {
 
     DubboProviderOptions providerOptions() {
         Map<String, Integer> limits = new LinkedHashMap<>();
-        provider.executors.forEach((name, lane) -> limits.put(name, lane.maxConcurrent));
+        for (Map.Entry<String, ExecutorLane> entry : provider.executors.entrySet()) {
+            limits.put(entry.getKey(), entry.getValue().maxConcurrent);
+        }
         return new DubboProviderOptions(provider.defaultMaxConcurrent, limits);
     }
 
@@ -101,49 +105,33 @@ public final class RustDubboProperties {
     }
 
     private void applyBalanced(Environment environment) {
-        setIfMissing(environment, "reactor.dubbo.runtime.io-workers", () -> runtime.ioWorkers = 2);
-        setIfMissing(environment, "reactor.dubbo.runtime.callback-workers", () -> runtime.callbackWorkers = 2);
-        setIfMissing(environment, "reactor.dubbo.runtime.callback-queue-capacity",
-                () -> runtime.callbackQueueCapacity = 512);
-        setIfMissing(environment, "reactor.dubbo.consumer.command-queue-capacity",
-                () -> consumer.commandQueueCapacity = 128);
-        setIfMissing(environment, "reactor.dubbo.consumer.max-in-flight", () -> consumer.maxInFlight = 256);
-        setIfMissing(environment, "reactor.dubbo.consumer.retained-buffers", () -> consumer.retainedBuffers = 32);
-        setIfMissing(environment, "reactor.dubbo.consumer.max-retained-buffer-bytes",
-                () -> consumer.maxRetainedBufferBytes = 128 * 1024);
-        setIfMissing(environment, "reactor.dubbo.provider.io-workers", () -> provider.ioWorkers = 2);
-        setIfMissing(environment, "reactor.dubbo.provider.business-workers", () -> provider.businessWorkers = 8);
-        setIfMissing(environment, "reactor.dubbo.provider.queue-capacity", () -> provider.queueCapacity = 256);
-        setIfMissing(environment, "reactor.dubbo.provider.default-max-concurrent",
-                () -> provider.defaultMaxConcurrent = 128);
+        if (!environment.containsProperty("reactor.dubbo.runtime.io-workers")) runtime.ioWorkers = 2;
+        if (!environment.containsProperty("reactor.dubbo.runtime.callback-workers")) runtime.callbackWorkers = 2;
+        if (!environment.containsProperty("reactor.dubbo.runtime.callback-queue-capacity")) runtime.callbackQueueCapacity = 512;
+        if (!environment.containsProperty("reactor.dubbo.consumer.command-queue-capacity")) consumer.commandQueueCapacity = 128;
+        if (!environment.containsProperty("reactor.dubbo.consumer.max-in-flight")) consumer.maxInFlight = 256;
+        if (!environment.containsProperty("reactor.dubbo.consumer.retained-buffers")) consumer.retainedBuffers = 32;
+        if (!environment.containsProperty("reactor.dubbo.consumer.max-retained-buffer-bytes")) consumer.maxRetainedBufferBytes = 128 * 1024;
+        if (!environment.containsProperty("reactor.dubbo.provider.io-workers")) provider.ioWorkers = 2;
+        if (!environment.containsProperty("reactor.dubbo.provider.business-workers")) provider.businessWorkers = 8;
+        if (!environment.containsProperty("reactor.dubbo.provider.queue-capacity")) provider.queueCapacity = 256;
+        if (!environment.containsProperty("reactor.dubbo.provider.default-max-concurrent")) provider.defaultMaxConcurrent = 128;
     }
 
     private void applyThroughput(Environment environment) {
-        setIfMissing(environment, "reactor.dubbo.runtime.io-workers", () -> runtime.ioWorkers = 4);
-        setIfMissing(environment, "reactor.dubbo.runtime.callback-workers", () -> runtime.callbackWorkers = 4);
-        setIfMissing(environment, "reactor.dubbo.runtime.callback-queue-capacity",
-                () -> runtime.callbackQueueCapacity = 2_048);
-        setIfMissing(environment, "reactor.dubbo.runtime.thread-stack-bytes",
-                () -> runtime.threadStackBytes = 512 * 1024);
-        setIfMissing(environment, "reactor.dubbo.consumer.connections-per-endpoint",
-                () -> consumer.connectionsPerEndpoint = 4);
-        setIfMissing(environment, "reactor.dubbo.consumer.command-queue-capacity",
-                () -> consumer.commandQueueCapacity = 256);
-        setIfMissing(environment, "reactor.dubbo.consumer.max-in-flight", () -> consumer.maxInFlight = 1_024);
-        setIfMissing(environment, "reactor.dubbo.consumer.retained-buffers", () -> consumer.retainedBuffers = 64);
-        setIfMissing(environment, "reactor.dubbo.consumer.max-retained-buffer-bytes",
-                () -> consumer.maxRetainedBufferBytes = 256 * 1024);
-        setIfMissing(environment, "reactor.dubbo.provider.io-workers", () -> provider.ioWorkers = 4);
-        setIfMissing(environment, "reactor.dubbo.provider.business-workers", () -> provider.businessWorkers = 16);
-        setIfMissing(environment, "reactor.dubbo.provider.queue-capacity", () -> provider.queueCapacity = 1_024);
-        setIfMissing(environment, "reactor.dubbo.provider.default-max-concurrent",
-                () -> provider.defaultMaxConcurrent = 512);
-    }
-
-    private static void setIfMissing(Environment environment, String key, Runnable setter) {
-        if (!environment.containsProperty(key)) {
-            setter.run();
-        }
+        if (!environment.containsProperty("reactor.dubbo.runtime.io-workers")) runtime.ioWorkers = 4;
+        if (!environment.containsProperty("reactor.dubbo.runtime.callback-workers")) runtime.callbackWorkers = 4;
+        if (!environment.containsProperty("reactor.dubbo.runtime.callback-queue-capacity")) runtime.callbackQueueCapacity = 2_048;
+        if (!environment.containsProperty("reactor.dubbo.runtime.thread-stack-bytes")) runtime.threadStackBytes = 512 * 1024;
+        if (!environment.containsProperty("reactor.dubbo.consumer.connections-per-endpoint")) consumer.connectionsPerEndpoint = 4;
+        if (!environment.containsProperty("reactor.dubbo.consumer.command-queue-capacity")) consumer.commandQueueCapacity = 256;
+        if (!environment.containsProperty("reactor.dubbo.consumer.max-in-flight")) consumer.maxInFlight = 1_024;
+        if (!environment.containsProperty("reactor.dubbo.consumer.retained-buffers")) consumer.retainedBuffers = 64;
+        if (!environment.containsProperty("reactor.dubbo.consumer.max-retained-buffer-bytes")) consumer.maxRetainedBufferBytes = 256 * 1024;
+        if (!environment.containsProperty("reactor.dubbo.provider.io-workers")) provider.ioWorkers = 4;
+        if (!environment.containsProperty("reactor.dubbo.provider.business-workers")) provider.businessWorkers = 16;
+        if (!environment.containsProperty("reactor.dubbo.provider.queue-capacity")) provider.queueCapacity = 1_024;
+        if (!environment.containsProperty("reactor.dubbo.provider.default-max-concurrent")) provider.defaultMaxConcurrent = 512;
     }
 
     public static final class Runtime {

@@ -8,18 +8,26 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 
 public final class NativeDubboBridge {
     public static final int EXPECTED_ABI = 3;
-    private static final int FAST_CALL_SLOTS = 1024;
-    private static final int FAST_CALL_MASK = FAST_CALL_SLOTS - 1;
-    private static final AtomicLong NEXT_CALL_ID = new AtomicLong(1);
-    private static final AtomicReferenceArray<PendingAsyncCall<?>> FAST_CALLS =
-            new AtomicReferenceArray<>(FAST_CALL_SLOTS);
-    private static final ConcurrentHashMap<Long, PendingAsyncCall<?>> OVERFLOW_CALLS =
-            new ConcurrentHashMap<>();
-    private static final ThreadLocal<Hessian2Input> CALLBACK_INPUTS =
-            ThreadLocal.withInitial(Hessian2Input::new);
     private static volatile boolean fastAsyncSupported = true;
     private static volatile boolean invokeIntoSupported = true;
     private static volatile boolean responseMetaSupported = true;
+
+    /** Lazy async state holder so sync-only clients/providers never allocate 1024-slot tables or load Hessian2Input. */
+    private static final class AsyncState {
+        static final int FAST_CALL_SLOTS = 1024;
+        static final int FAST_CALL_MASK = FAST_CALL_SLOTS - 1;
+        static final AtomicLong NEXT_CALL_ID = new AtomicLong(1);
+        static final AtomicReferenceArray<PendingAsyncCall<?>> FAST_CALLS =
+                new AtomicReferenceArray<>(FAST_CALL_SLOTS);
+        static final ConcurrentHashMap<Long, PendingAsyncCall<?>> OVERFLOW_CALLS =
+                new ConcurrentHashMap<>();
+        static final ThreadLocal<Hessian2Input> CALLBACK_INPUTS = new ThreadLocal<>() {
+            @Override
+            protected Hessian2Input initialValue() {
+                return new Hessian2Input();
+            }
+        };
+    }
 
     private NativeDubboBridge() {
     }
@@ -162,7 +170,7 @@ public final class NativeDubboBridge {
         if (!request.isDirect()) {
             throw new IllegalArgumentException("request must be a direct ByteBuffer");
         }
-        long callId = NEXT_CALL_ID.getAndIncrement();
+        long callId = AsyncState.NEXT_CALL_ID.getAndIncrement();
         PendingAsyncCall<T> pending = new PendingAsyncCall<>(callId, maxCollectionItems, decoder);
         registerPendingAsyncCall(pending);
         try {
@@ -180,24 +188,24 @@ public final class NativeDubboBridge {
     }
 
     private static void registerPendingAsyncCall(PendingAsyncCall<?> pending) {
-        int slot = (int) pending.callId & FAST_CALL_MASK;
-        if (!FAST_CALLS.compareAndSet(slot, null, pending)) {
-            OVERFLOW_CALLS.put(pending.callId, pending);
+        int slot = (int) pending.callId & AsyncState.FAST_CALL_MASK;
+        if (!AsyncState.FAST_CALLS.compareAndSet(slot, null, pending)) {
+            AsyncState.OVERFLOW_CALLS.put(pending.callId, pending);
         }
     }
 
     private static PendingAsyncCall<?> takePendingAsyncCall(long callId) {
-        int slot = (int) callId & FAST_CALL_MASK;
-        PendingAsyncCall<?> candidate = FAST_CALLS.get(slot);
+        int slot = (int) callId & AsyncState.FAST_CALL_MASK;
+        PendingAsyncCall<?> candidate = AsyncState.FAST_CALLS.get(slot);
         if (candidate != null && candidate.callId == callId
-                && FAST_CALLS.compareAndSet(slot, candidate, null)) {
+                && AsyncState.FAST_CALLS.compareAndSet(slot, candidate, null)) {
             return candidate;
         }
         return takePendingAsyncCallSlow(callId);
     }
 
     private static PendingAsyncCall<?> takePendingAsyncCallSlow(long callId) {
-        return OVERFLOW_CALLS.isEmpty() ? null : OVERFLOW_CALLS.remove(callId);
+        return AsyncState.OVERFLOW_CALLS.isEmpty() ? null : AsyncState.OVERFLOW_CALLS.remove(callId);
     }
 
     /** Invoked by native callback workers when a response fits in the worker-pinned slab. */
@@ -206,7 +214,7 @@ public final class NativeDubboBridge {
         if (call == null) {
             return;
         }
-        Hessian2Input input = CALLBACK_INPUTS.get();
+        Hessian2Input input = AsyncState.CALLBACK_INPUTS.get();
         try {
             input.attachDirect(slab, length, call.maxCollectionItems);
             call.completeFromInput(status, input);
@@ -224,7 +232,7 @@ public final class NativeDubboBridge {
             releaseResponse(responseHandle);
             return;
         }
-        Hessian2Input input = CALLBACK_INPUTS.get();
+        Hessian2Input input = AsyncState.CALLBACK_INPUTS.get();
         try (NativeResponse response = takeResponse(responseHandle)) {
             response.attachTo(input, call.maxCollectionItems);
             call.completeFromInput(response.status(), input);

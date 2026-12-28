@@ -4,7 +4,7 @@
 
 [![Java 21](https://img.shields.io/badge/Java-21-orange.svg)](#gereksinimler)
 [![Spring Boot 3](https://img.shields.io/badge/Spring%20Boot-3.2%2B-6db33f.svg)](#gereksinimler)
-[![Sürüm 0.16.0](https://img.shields.io/badge/release-0.16.0-blue.svg)](RELEASE_NOTES.tr.md)
+[![Sürüm 0.17.0](https://img.shields.io/badge/release-0.17.0-blue.svg)](RELEASE_NOTES.tr.md)
 [![Lisans: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-green.svg)](LICENSE)
 
 **Spring Boot 3 için reflection kullanmayan, Rust tabanlı Dubbo 2 (`dubbo://`) consumer ve provider kütüphanesi.**
@@ -62,7 +62,7 @@ Starter, codegen, hedef işletim sisteminiz için **yalnızca bir** native paket
 
 ```xml
 <properties>
-  <java-rust-dubbo.version>0.16.0</java-rust-dubbo.version>
+  <java-rust-dubbo.version>0.17.0</java-rust-dubbo.version>
 </properties>
 
 <repositories>
@@ -296,7 +296,7 @@ Provider tarafında ise implementasyon sınıfında `@DubboService(timeout = 150
 - **Consumer tek geçişli streaming:** Senkron `List<T>` metodunu `@DubboStreamed` ile işaretleyip `try-with-resources` içinde `((DubboStreamingResult<T>) rows).streamingIterator()` ile tüketin.
 - **Direct JSON aktarımı (consumer DTO tahsisi olmadan):** `@DubboStreamed(directJson = true)` ekleyin:
   - **Spring MVC:** `return output -> DubboSpringJsonStreams.write(catalog.listAll(), output);`
-  - **Rust-Java REST (`4.17.0`):** İsteğe bağlı `java-rust-dubbo-rest-adapter:0.16.0` ekleyip `DubboJsonResponses.body(catalog.listAll())` döndürün.
+  - **Rust-Java REST (`4.21.0`):** İsteğe bağlı `java-rust-dubbo-rest-adapter:0.17.0` ekleyip `DubboJsonResponses.body(catalog.listAll())` döndürün.
 
 ### Uzak İş Hataları
 
@@ -312,7 +312,7 @@ try {
 
 ### Apache Dubbo'dan Kademeli Geçiş
 
-Resmi anotasyonlar `com.reactor.rust.dubbo.annotation.*` paketindedir; böylece Apache Dubbo ile aynı uygulamada çakışmadan yan yana çalışır. Eski import'ları hemen değiştiremiyorsanız geçici olarak `java-rust-dubbo-apache-compat-annotations:0.16.0` ekleyip `-Areactor.dubbo.apacheCompatibility=true` ve enhancer eklentisinde `<apacheCompatibility>true</apacheCompatibility>` açabilirsiniz.
+Resmi anotasyonlar `com.reactor.rust.dubbo.annotation.*` paketindedir; böylece Apache Dubbo ile aynı uygulamada çakışmadan yan yana çalışır. Eski import'ları hemen değiştiremiyorsanız geçici olarak `java-rust-dubbo-apache-compat-annotations:0.17.0` ekleyip `-Areactor.dubbo.apacheCompatibility=true` ve enhancer eklentisinde `<apacheCompatibility>true</apacheCompatibility>` açabilirsiniz.
 
 ---
 
@@ -402,7 +402,7 @@ reactor:
 ## Desteklenen Tipler ve Sorun Giderme
 
 - **Tipler:** İlkel tipler, sarmalayıcılar, `String`, `BigDecimal`, `Date`, `LocalDate`, `LocalTime`, `LocalDateTime`, enum, dizi, `byte[]`, somut `List<T>` / `Set<T>` / `Map<K,V>`, Java record, bean (builder veya parametresiz kurucu), `void`, `CompletableFuture<T>`. Ham (raw) generic tipler derleme zamanında reddedilir.
-- **İsteğe Bağlı Glowroot Telemetri:** [java-rust-glowroot-agent](https://github.com/esasmer-dou/java-rust-glowroot-agent) reposundan `java-rust-glowroot-spring-native-dubbo-adapter:0.11.0` ekleyebilirsiniz.
+- **İsteğe Bağlı Glowroot Telemetri:** [java-rust-glowroot-agent](https://github.com/esasmer-dou/java-rust-glowroot-agent) reposundan `java-rust-glowroot-spring-native-dubbo-adapter:0.12.0` ekleyebilirsiniz.
 
 | Belirti | Çözüm |
 |---|---|
@@ -416,5 +416,5 @@ reactor:
 ## Bağlantılar ve Lisans
 
 - [Grafana Panosu](ops/observability/grafana/reactor-dubbo-spring-boot.json) · [Prometheus Alarmları](ops/observability/prometheus/reactor-dubbo-alerts.yml)
-- [Sürüm Notları (0.16.0)](RELEASE_NOTES.tr.md) · [Değişiklik Günlüğü](CHANGELOG.tr.md) · [Üçüncü Parti Bildirimleri](THIRD_PARTY_NOTICES)
+- [Sürüm Notları (0.17.0)](RELEASE_NOTES.tr.md) · [Değişiklik Günlüğü](CHANGELOG.tr.md) · [Üçüncü Parti Bildirimleri](THIRD_PARTY_NOTICES)
 - [Apache License 2.0](LICENSE) ile lisanslanmıştır.

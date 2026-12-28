@@ -17,21 +17,6 @@ import java.util.List;
 import java.util.Map;
 
 public final class Hessian2Input {
-    private static final String BIG_DECIMAL = "java.math.BigDecimal";
-    private static final String LOCAL_DATE_HANDLE =
-            "com.alibaba.com.caucho.hessian.io.java8.LocalDateHandle";
-    private static final String LOCAL_TIME_HANDLE =
-            "com.alibaba.com.caucho.hessian.io.java8.LocalTimeHandle";
-    private static final String LOCAL_DATE_TIME_HANDLE =
-            "com.alibaba.com.caucho.hessian.io.java8.LocalDateTimeHandle";
-    private static final String[] VALUE_FIELD = {"value"};
-    private static final String[] DATE_FIELDS = {"year", "month", "day"};
-    private static final String[] TIME_FIELDS = {"hour", "minute", "second", "nano"};
-    private static final String[] DATE_TIME_FIELDS = {"date", "time"};
-    private static final byte[] BIG_DECIMAL_DEF = Hessian2Output.encodeClassDefinition(BIG_DECIMAL, VALUE_FIELD);
-    private static final byte[] LOCAL_DATE_DEF = Hessian2Output.encodeClassDefinition(LOCAL_DATE_HANDLE, DATE_FIELDS);
-    private static final byte[] LOCAL_TIME_DEF = Hessian2Output.encodeClassDefinition(LOCAL_TIME_HANDLE, TIME_FIELDS);
-    private static final byte[] LOCAL_DATE_TIME_DEF = Hessian2Output.encodeClassDefinition(LOCAL_DATE_TIME_HANDLE, DATE_TIME_FIELDS);
     private static final Object UNRESOLVED_REFERENCE = new Object();
     private static final String[] NO_CLASS_TYPES = new String[0];
     private static final String[][] NO_CLASS_FIELDS = new String[0][];
@@ -441,10 +426,12 @@ public final class Hessian2Input {
         }
         if (isReference()) return (BigDecimal) readReference();
         int reference = referenceCount();
-        if (!readCanonicalObject(BIG_DECIMAL, BIG_DECIMAL_DEF, VALUE_FIELD)) {
-            if (!Arrays.equals(lastIncomingFields, VALUE_FIELD)) {
-                throw new DubboCodecException("Hessian object schema mismatch. Expected " + BIG_DECIMAL
-                        + Arrays.toString(VALUE_FIELD) + " but received "
+        if (!readCanonicalObject(Hessian2BuiltInDefs.BIG_DECIMAL, Hessian2BuiltInDefs.BIG_DECIMAL_DEF,
+                Hessian2BuiltInDefs.VALUE_FIELD)) {
+            if (!Arrays.equals(lastIncomingFields, Hessian2BuiltInDefs.VALUE_FIELD)) {
+                throw new DubboCodecException("Hessian object schema mismatch. Expected "
+                        + Hessian2BuiltInDefs.BIG_DECIMAL
+                        + Arrays.toString(Hessian2BuiltInDefs.VALUE_FIELD) + " but received "
                         + Arrays.toString(lastIncomingFields));
             }
         }
@@ -473,7 +460,8 @@ public final class Hessian2Input {
         }
         if (isReference()) return (LocalDate) readReference();
         int reference = referenceCount();
-        if (readCanonicalObject(LOCAL_DATE_HANDLE, LOCAL_DATE_DEF, DATE_FIELDS)) {
+        if (readCanonicalObject(Hessian2BuiltInDefs.LOCAL_DATE_HANDLE, Hessian2BuiltInDefs.LOCAL_DATE_DEF,
+                Hessian2BuiltInDefs.DATE_FIELDS)) {
             int year = readInt();
             int month = readInt();
             int day = readInt();
@@ -500,7 +488,8 @@ public final class Hessian2Input {
         }
         if (isReference()) return (LocalTime) readReference();
         int reference = referenceCount();
-        if (readCanonicalObject(LOCAL_TIME_HANDLE, LOCAL_TIME_DEF, TIME_FIELDS)) {
+        if (readCanonicalObject(Hessian2BuiltInDefs.LOCAL_TIME_HANDLE, Hessian2BuiltInDefs.LOCAL_TIME_DEF,
+                Hessian2BuiltInDefs.TIME_FIELDS)) {
             int hour = readInt();
             int minute = readInt();
             int second = readInt();
@@ -530,7 +519,8 @@ public final class Hessian2Input {
         }
         if (isReference()) return (LocalDateTime) readReference();
         int reference = referenceCount();
-        if (readCanonicalObject(LOCAL_DATE_TIME_HANDLE, LOCAL_DATE_TIME_DEF, DATE_TIME_FIELDS)) {
+        if (readCanonicalObject(Hessian2BuiltInDefs.LOCAL_DATE_TIME_HANDLE, Hessian2BuiltInDefs.LOCAL_DATE_TIME_DEF,
+                Hessian2BuiltInDefs.DATE_TIME_FIELDS)) {
             LocalDate date = readLocalDate();
             LocalTime time = readLocalTime();
             if (date == null || time == null) {
@@ -617,16 +607,16 @@ public final class Hessian2Input {
         if (tag == 'C' || unsigned >= 0x60 && unsigned <= 0x6f || tag == 'O') {
             ObjectDescriptor descriptor = readObjectDescriptor();
             int reference = reserveReference();
-            if (descriptor.typeName().equals(BIG_DECIMAL)
-                    && Arrays.equals(descriptor.fields(), VALUE_FIELD)) {
+            if (descriptor.typeName.equals(Hessian2BuiltInDefs.BIG_DECIMAL)
+                    && Arrays.equals(descriptor.fields, Hessian2BuiltInDefs.VALUE_FIELD)) {
                 return completeReference(reference, new BigDecimal(readString()));
             }
-            if (descriptor.typeName().equals(LOCAL_DATE_HANDLE)
-                    && sameFields(descriptor.fields(), DATE_FIELDS)) {
+            if (descriptor.typeName.equals(Hessian2BuiltInDefs.LOCAL_DATE_HANDLE)
+                    && sameFields(descriptor.fields, Hessian2BuiltInDefs.DATE_FIELDS)) {
                 int year = 0;
                 int month = 0;
                 int day = 0;
-                for (String field : descriptor.fields()) {
+                for (String field : descriptor.fields) {
                     switch (field) {
                         case "year" -> year = readInt();
                         case "month" -> month = readInt();
@@ -636,13 +626,13 @@ public final class Hessian2Input {
                 }
                 return completeReference(reference, LocalDate.of(year, month, day));
             }
-            if (descriptor.typeName().equals(LOCAL_TIME_HANDLE)
-                    && sameFields(descriptor.fields(), TIME_FIELDS)) {
+            if (descriptor.typeName.equals(Hessian2BuiltInDefs.LOCAL_TIME_HANDLE)
+                    && sameFields(descriptor.fields, Hessian2BuiltInDefs.TIME_FIELDS)) {
                 int hour = 0;
                 int minute = 0;
                 int second = 0;
                 int nano = 0;
-                for (String field : descriptor.fields()) {
+                for (String field : descriptor.fields) {
                     switch (field) {
                         case "hour" -> hour = readInt();
                         case "minute" -> minute = readInt();
@@ -653,11 +643,11 @@ public final class Hessian2Input {
                 }
                 return completeReference(reference, LocalTime.of(hour, minute, second, nano));
             }
-            if (descriptor.typeName().equals(LOCAL_DATE_TIME_HANDLE)
-                    && sameFields(descriptor.fields(), DATE_TIME_FIELDS)) {
+            if (descriptor.typeName.equals(Hessian2BuiltInDefs.LOCAL_DATE_TIME_HANDLE)
+                    && sameFields(descriptor.fields, Hessian2BuiltInDefs.DATE_TIME_FIELDS)) {
                 LocalDate date = null;
                 LocalTime time = null;
-                for (String field : descriptor.fields()) {
+                for (String field : descriptor.fields) {
                     switch (field) {
                         case "date" -> date = (LocalDate) readDynamic();
                         case "time" -> time = (LocalTime) readDynamic();
@@ -670,9 +660,9 @@ public final class Hessian2Input {
                 return completeReference(reference, LocalDateTime.of(date, time));
             }
             Map<String, Object> fields = new LinkedHashMap<>();
-            DynamicDubboObject value = new DynamicDubboObject(descriptor.typeName(), fields);
+            DynamicDubboObject value = new DynamicDubboObject(descriptor.typeName, fields);
             completeReference(reference, value);
-            for (String field : descriptor.fields()) {
+            for (String field : descriptor.fields) {
                 fields.put(field, readDynamic());
             }
             return value;
@@ -1069,7 +1059,14 @@ public final class Hessian2Input {
                 "Expected Hessian " + expected + " but got tag 0x" + Integer.toHexString(actual & 0xff));
     }
 
-    private record ObjectDescriptor(String typeName, String[] fields) {
+    private static final class ObjectDescriptor {
+        final String typeName;
+        final String[] fields;
+
+        ObjectDescriptor(String typeName, String[] fields) {
+            this.typeName = typeName;
+            this.fields = fields;
+        }
     }
 
     /** Opt-in adapter; all cursor state belongs to a bounded pooled direct context. */

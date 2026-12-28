@@ -10,6 +10,8 @@ public final class Hessian2JsonTranscoder {
     private static final byte[] FALSE_LITERAL = {'f', 'a', 'l', 's', 'e'};
     private static final String[] DECIMAL_FIELDS = {"value"};
     private static final String[] DATE_FIELDS = {"year", "month", "day"};
+    private static final Hessian2JsonWriter DECIMAL_WRITER = new BuiltinReplayWriter(false);
+    private static final Hessian2JsonWriter DATE_WRITER = new BuiltinReplayWriter(true);
     private final DirectJsonWriterPool pool;
     private final int slot;
     private final byte[] bytes = new byte[64 * 1024];
@@ -265,7 +267,7 @@ public final class Hessian2JsonTranscoder {
     }
 
     public void writeBigDecimal(Hessian2Input in) throws IOException {
-        if (writeNull(in) || isReference(in) && replayReference(in, Hessian2JsonTranscoder::decimalValue)) return;
+        if (writeNull(in) || isReference(in) && replayReference(in, DECIMAL_WRITER)) return;
         decimalValue(in, this);
     }
     private static void decimalValue(Hessian2Input in, Hessian2JsonTranscoder out) throws IOException {
@@ -287,7 +289,7 @@ public final class Hessian2JsonTranscoder {
     }
 
     public void writeLocalDate(Hessian2Input in) throws IOException {
-        if (writeNull(in) || isReference(in) && replayReference(in, Hessian2JsonTranscoder::dateValue)) return;
+        if (writeNull(in) || isReference(in) && replayReference(in, DATE_WRITER)) return;
         dateValue(in, this);
     }
     private static void dateValue(Hessian2Input in, Hessian2JsonTranscoder out) throws IOException {
@@ -387,5 +389,22 @@ public final class Hessian2JsonTranscoder {
     public Hessian2JsonInput input(Hessian2Input in) {
         if (!pool.ownedByCaller(slot) || !context.attachedTo(in)) throw new IllegalStateException("Direct JSON transcoder/input/owner mismatch");
         return context;
+    }
+
+    private static final class BuiltinReplayWriter implements Hessian2JsonWriter {
+        private final boolean localDate;
+
+        private BuiltinReplayWriter(boolean localDate) {
+            this.localDate = localDate;
+        }
+
+        @Override
+        public void write(Hessian2Input in, Hessian2JsonTranscoder json) throws IOException {
+            if (localDate) {
+                dateValue(in, json);
+            } else {
+                decimalValue(in, json);
+            }
+        }
     }
 }

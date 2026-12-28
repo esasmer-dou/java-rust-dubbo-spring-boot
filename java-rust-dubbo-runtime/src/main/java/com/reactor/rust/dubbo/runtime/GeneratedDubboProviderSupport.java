@@ -6,10 +6,22 @@ public abstract class GeneratedDubboProviderSupport implements NativeDubboDispat
     private static final int MAX_PROVIDER_FAILURE_MESSAGE_CHARS = 4096;
 
     protected static final int ASYNC_PENDING = -1;
-    private static final ThreadLocal<CodecContext> CODECS = ThreadLocal.withInitial(CodecContext::new);
-    private static final ThreadLocal<AsyncOutputHolder> ASYNC_OUTPUTS =
-            ThreadLocal.withInitial(AsyncOutputHolder::new);
+    private static final ThreadLocal<CodecContext> CODECS = new ThreadLocal<>() {
+        @Override
+        protected CodecContext initialValue() {
+            return new CodecContext();
+        }
+    };
     private final int maxCollectionItems;
+
+    private static final class AsyncOutputs {
+        static final ThreadLocal<AsyncOutputHolder> POOL = new ThreadLocal<>() {
+            @Override
+            protected AsyncOutputHolder initialValue() {
+                return new AsyncOutputHolder();
+            }
+        };
+    }
 
     protected GeneratedDubboProviderSupport(int maxCollectionItems) {
         this.maxCollectionItems = maxCollectionItems;
@@ -34,7 +46,7 @@ public abstract class GeneratedDubboProviderSupport implements NativeDubboDispat
     }
 
     protected static Hessian2Output borrowAsyncOutput() {
-        AsyncOutputHolder holder = ASYNC_OUTPUTS.get();
+        AsyncOutputHolder holder = AsyncOutputs.POOL.get();
         if (!holder.inUse) {
             holder.inUse = true;
             return holder.output;
@@ -47,7 +59,7 @@ public abstract class GeneratedDubboProviderSupport implements NativeDubboDispat
             return;
         }
         output.detach();
-        AsyncOutputHolder holder = ASYNC_OUTPUTS.get();
+        AsyncOutputHolder holder = AsyncOutputs.POOL.get();
         if (holder.output == output) {
             holder.inUse = false;
         }

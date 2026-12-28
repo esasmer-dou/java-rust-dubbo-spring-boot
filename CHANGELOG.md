@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.0 - 2026-12-28
+
+Eliminates JCA, Stream, codegen lambda, and eager Actuator/Micrometer class loading while keeping Spring Dubbo ABI 3.
+
+- **Zero-JCA Staging & Codegen:** Pure-Java SHA-256 staging (-42 JCA classes) and compile-time Hessian2 defs (16 to 0 lambdas).
+- **Lean Starter & Metrics:** Removes unused Jackson dep, adds autoconfigure metadata, and replaces 41 Micrometer lambdas.
+- **Measured OpenJ9 Gains:** Cuts cold load by 146 classes (-13.9%, -2.8 MiB RSS, -17.5% startup) and starter RSS by 2.0 MiB.
+
 ## 0.16.0 - 2026-12-23
 
 Hardens native Dubbo FFI/Hessian2 safety, adds Micrometer auto-configuration, and automates public mirror sync on ABI 3.
@@ -16,6 +24,46 @@ Optimizes typed Hessian2 codecs, lazy native JSON streaming, and buffer pools wh
 - **Lazy JSON Streaming:** Compact metadata inspection cuts allocs (+3.51% throughput, -3.44% CPU/req, -7.36 MiB peak RSS).
 - **Transport & Alignment:** Hardens buffer pool reservations; aligns with platform 4.16.0, Dubbo 0.16.0, and agent 0.10.0.
 
+## 0.14.0 - 2026-12-16
+
+Accelerates sync and async Dubbo RPC with positional Hessian2 decoding and lower-overhead native transport.
+
+- **Positional Codec:** Pre-encoded class defs and scratch buffers remove per-call field lookups and temporary allocations.
+- **Transport & Gains:** Sync gains +8.8% RPS (-12.2% p50, -4.4 MiB RSS); async gains +6.8% RPS and -15.2 MiB peak RSS.
+- **Ecosystem Alignment:** Aligns with platform 4.15.0, Dubbo 0.15.0, cache 0.15.0, and agent 0.9.0 while preserving ABI 3.
+
+## 0.13.0 - 2026-12-13
+
+Eliminates per-RPC task spawning and extra buffer allocations in the native transport and generated runtime.
+
+- **Native Transport:** Adds connection-owned vectored writes, wait-free caches, and a pooled async JNI path.
+- **Runtime & Performance:** Outlined dispatch and pooled writers deliver +10.4% RPS, -5.4% p99, -9.6% CPU, and -13.1% JIT.
+- **Platform Alignment:** Upgrades all modules to 0.13.0 with REST 4.14.0 and Dubbo 0.14.0; ABI 3 remains unchanged.
+
+## 0.12.0 - 2026-12-12
+
+Streamlines the native JNI transport and generated Java RPC runtime without changing existing contracts.
+
+- **Hot-Path Gains:** Delivers +11.47% RPS (1,579 to 1,760), -57.69% p99 (5.21 ms), and -10.22% CPU/req on OpenJ9 21.
+- **Memory & JIT:** Cuts peak memory by 18.86 MiB and OpenJ9 JIT compiled code size by 8.8% (-77.7 KB).
+- **Version Alignment:** Aligns modules to 0.12.0 with REST 4.13.0 and Dubbo 0.13.0 while keeping ABI 3 unchanged.
+
+## 0.11.1 - 2026-12-12
+
+Adds worker-local pinned buffer slabs to cut per-RPC JNI overhead and fixes handle accounting from 0.11.0.
+
+- **Worker Buffer Slabs:** Lazy 16 KiB pinned direct slabs with overflow growth eliminate per-RPC DirectByteBuffer allocs.
+- **Metrics & Gains:** Fixes providerOutputHandles tracking; delivers +2.07% RPS, -2.04% CPU, and -39.93 MiB peak RSS.
+- **Version Alignment:** Aligns modules to 0.11.1 with REST 4.12.0 and Dubbo 0.12.0 while preserving ABI 3.
+
+## 0.10.0 - 2026-11-30
+
+Accelerates Hessian2 deserialization with a zero-copy ASCII fast path and bounded decoder pooling.
+
+- **Zero-Copy Decoding:** Adds an ASCII compact-string fast path and reusable decoder pool in Hessian2Codec.
+- **Measured Gains:** Delivers +14.75% RPS, -12.37% p99 latency, and -2.23 MiB steady RSS on OpenJ9 21.
+- **Version Alignment:** Aligns all modules to 0.10.0 with REST 4.11.0 and Dubbo 0.11.0; ABI 3 is unchanged.
+
 ## 0.9.2 - 2026-11-29
 
 Stabilizes provider-only application lifecycles and improves direct JSON and UTF-8 codec handling.
@@ -23,21 +71,6 @@ Stabilizes provider-only application lifecycles and improves direct JSON and UTF
 - **Provider Lifecycle:** Keeps web-application-type=none providers alive with a parked thread until clean shutdown.
 - **Codec & JSON:** Encodes Hessian CESU-8 surrogate pairs as valid UTF-8 in scalar JSON lists; nativeArguments stays opt-in.
 - **Version Alignment:** Aligns modules to 0.9.2 (superseding 0.9.0/0.9.1) with unchanged ABI 3 and JNI bridge.
-
-## 0.8.3 - 2026-11-23
-
-Fixes concurrent JNI extraction races when multiple JVMs start simultaneously under the same user home.
-
-- **Concurrent Startup:** Writes JNI libraries to isolated temp files and tolerates atomic races only on byte match.
-- **Version Alignment:** Aligns Maven modules to 0.8.3 with unchanged 0.8.2 native binaries and ABI 3 (Linux x64 verified).
-
-## 0.8.2 - 2026-11-07
-
-Extends generated codec and typed direct JSON support while adding opt-in native argument encoding.
-
-- **Codec & JSON:** Adds Hessian string and typed direct JSON fields with one-pass ownership and no RPC replay.
-- **Native Arguments:** Adds opt-in -Areactor.dubbo.nativeArguments=true (false default) with missing-export checks.
-- **Version Alignment:** Aligns modules, processor, enhancer, and natives to 0.8.2 with unchanged ABI 3 and JNI.
 
 ## 0.8.1 - 2026-10-30
 
@@ -125,16 +158,9 @@ Adds per-contract routing so one Spring Boot consumer can target multiple distin
 - **Resilient Dispatch:** Skips disconnected sockets without RPC replay and adds require-explicit-routes=true safety.
 - **Observability & ABI:** Adds unreadyClients health and wait metrics while keeping ABI 3 and codegen unchanged.
 
-## 0.1.1 - 2026-08-28
-
-Provides the 0.1.1 public Java production distribution with verified Windows and Linux native runtimes.
-
-- **Production Packaging:** Ships compiled Java framework artifacts without bundling the Rust implementation source.
-- **Platform Support:** Includes verified native runtime libraries for Windows x64 and Linux x64 (GLIBC 2.17).
-
 ## 0.1.0 - 2026-08-28
 
-Delivers the initial 0.1.0 public Java production distribution with verified Windows and Linux native runtimes.
+Delivers the initial 0.1.0 release with reflection-free Dubbo codecs and a bounded Rust Tokio data plane.
 
-- **Initial Distribution:** Ships compiled Java framework artifacts without bundling the Rust implementation source.
-- **Platform Support:** Includes verified native runtime libraries for Windows x64 and Linux x64 (GLIBC 2.17).
+- **Core Data Plane:** Supports @EnableDubbo, @DubboReference, and @DubboService with bounded runtime profiles.
+- **Platform Support:** Requires Java 21, Spring Boot 3, and ABI 3 on Windows x64 and Linux x64 (GLIBC 2.17).

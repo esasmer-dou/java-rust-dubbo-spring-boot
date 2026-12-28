@@ -9,22 +9,23 @@ public final class Hessian2JsonObjectPlan implements Hessian2JsonWriter {
     public static final int CUSTOM = 0, BOOLEAN = 1, BYTE = 2, SHORT = 3, INT = 4,
             LONG = 5, FLOAT = 6, DOUBLE = 7, CHAR = 8, STRING = 9, DECIMAL = 10,
             DATE = 11, NULLABLE = 16;
-    // Resolve once, not in the row loop: keep unrelated scalar codec graphs apart.
+    private static final int NULLABLE_STRING_KIND = 12;
+    // Resolve once, not in the row loop: single static writer class avoids 12 hidden lambda classes.
     private static final Hessian2JsonWriter[] SCALARS = {
         null,
-        (in, json) -> json.writeBoolean(json.input(in).readBoolean()),
-        (in, json) -> json.writeLongAscii((byte) json.input(in).readInt()),
-        (in, json) -> json.writeLongAscii((short) json.input(in).readInt()),
-        (in, json) -> json.writeLongAscii(json.input(in).readInt()),
-        (in, json) -> json.writeLongAscii(json.input(in).readLong()),
-        (in, json) -> json.writeFloatAscii((float) json.input(in).readDouble()),
-        (in, json) -> json.writeDoubleAscii(json.input(in).readDouble()),
-        (in, json) -> json.writeChar(json.input(in).readChar()),
-        (in, json) -> json.writeString(in),
-        (in, json) -> json.writeBigDecimal(in),
-        (in, json) -> json.writeLocalDate(in)
+        new ScalarWriter(BOOLEAN),
+        new ScalarWriter(BYTE),
+        new ScalarWriter(SHORT),
+        new ScalarWriter(INT),
+        new ScalarWriter(LONG),
+        new ScalarWriter(FLOAT),
+        new ScalarWriter(DOUBLE),
+        new ScalarWriter(CHAR),
+        new ScalarWriter(STRING),
+        new ScalarWriter(DECIMAL),
+        new ScalarWriter(DATE)
     };
-    private static final Hessian2JsonWriter NULLABLE_STRING = (in, json) -> json.writeNullableString(in);
+    private static final Hessian2JsonWriter NULLABLE_STRING = new ScalarWriter(NULLABLE_STRING_KIND);
     private final String type;
     private final ToIntFunction<String> fieldIndex;
     private final String[] wireFields;
@@ -36,14 +37,23 @@ public final class Hessian2JsonObjectPlan implements Hessian2JsonWriter {
 
     public Hessian2JsonObjectPlan(String type, ToIntFunction<String> fieldIndex,
             byte[][] fields, int[] kinds, Hessian2JsonWriter[] writers) {
-        this(type, fieldIndex, null, fields, kinds, writers);
+        this(type, Objects.requireNonNull(fieldIndex, "fieldIndex"), null, fields, kinds, writers);
+    }
+
+    /** Zero-lambda overload: canonical wire names directly define the AOT field-index mapping. */
+    public Hessian2JsonObjectPlan(String type, String[] wireFields,
+            byte[][] fields, int[] kinds, Hessian2JsonWriter[] writers) {
+        this(type, null, Objects.requireNonNull(wireFields, "wireFields"), fields, kinds, writers);
     }
 
     /** Wire names must follow the stable generated field-index mapping. */
     public Hessian2JsonObjectPlan(String type, ToIntFunction<String> fieldIndex, String[] wireFields,
             byte[][] fields, int[] kinds, Hessian2JsonWriter[] writers) {
         this.type = Objects.requireNonNull(type, "type");
-        this.fieldIndex = Objects.requireNonNull(fieldIndex, "fieldIndex");
+        if (fieldIndex == null && wireFields == null) {
+            throw new NullPointerException("fieldIndex");
+        }
+        this.fieldIndex = fieldIndex;
         if (type.length() > 256 || fields.length > 64 || fields.length != kinds.length
                 || fields.length != writers.length || wireFields != null && wireFields.length != fields.length)
             throw new IllegalArgumentException("Invalid direct JSON object plan");
@@ -56,7 +66,7 @@ public final class Hessian2JsonObjectPlan implements Hessian2JsonWriter {
                     if (field.equals(this.wireFields[earlier]))
                         throw new IllegalArgumentException("Duplicate direct JSON wire field");
                 }
-                if (fieldIndex.applyAsInt(field) != index)
+                if (fieldIndex != null && fieldIndex.applyAsInt(field) != index)
                     throw new IllegalArgumentException("Direct JSON wire names must follow the generated field-index mapping");
             }
         }
@@ -98,8 +108,14 @@ public final class Hessian2JsonObjectPlan implements Hessian2JsonWriter {
         for (int ordinal = 0; ordinal < incoming.length; ordinal++) {
             String field = incoming[ordinal];
             // Canonical names were validated against the stable AOT mapping at construction.
-            int index = wireFields != null && ordinal < wireFields.length && field == wireFields[ordinal]
-                    ? ordinal : fieldIndex.applyAsInt(field);
+            int index;
+            if (wireFields != null && ordinal < wireFields.length && field == wireFields[ordinal]) {
+                index = ordinal;
+            } else if (fieldIndex != null) {
+                index = fieldIndex.applyAsInt(field);
+            } else {
+                index = findWireField(wireFields, field);
+            }
             if (index < 0) { json.skipValue(in); continue; }
             if (index >= fields.length) throw new DubboCodecException("Invalid generated JSON field index");
             json.field(fields[index], seen == 0);
@@ -119,6 +135,14 @@ public final class Hessian2JsonObjectPlan implements Hessian2JsonWriter {
         json.endObject(in, reference);
     }
 
+    private static int findWireField(String[] wireFields, String field) {
+        if (field == null) return -1;
+        for (int i = 0; i < wireFields.length; i++) {
+            if (field.equals(wireFields[i])) return i;
+        }
+        return -1;
+    }
+
     private static void writeDefault(Hessian2JsonTranscoder json, int kind) throws IOException {
         if ((kind & NULLABLE) != 0) { json.writeNull(); return; }
         switch (kind) {
@@ -127,6 +151,33 @@ public final class Hessian2JsonObjectPlan implements Hessian2JsonWriter {
             case FLOAT -> json.writeFloatAscii(0.0f);
             case DOUBLE -> json.writeDoubleAscii(0.0d);
             default -> json.writeLongAscii(0L);
+        }
+    }
+
+    private static final class ScalarWriter implements Hessian2JsonWriter {
+        private final int kind;
+
+        private ScalarWriter(int kind) {
+            this.kind = kind;
+        }
+
+        @Override
+        public void write(Hessian2Input in, Hessian2JsonTranscoder json) throws IOException {
+            switch (kind) {
+                case BOOLEAN -> json.writeBoolean(json.input(in).readBoolean());
+                case BYTE -> json.writeLongAscii((byte) json.input(in).readInt());
+                case SHORT -> json.writeLongAscii((short) json.input(in).readInt());
+                case INT -> json.writeLongAscii(json.input(in).readInt());
+                case LONG -> json.writeLongAscii(json.input(in).readLong());
+                case FLOAT -> json.writeFloatAscii((float) json.input(in).readDouble());
+                case DOUBLE -> json.writeDoubleAscii(json.input(in).readDouble());
+                case CHAR -> json.writeChar(json.input(in).readChar());
+                case STRING -> json.writeString(in);
+                case DECIMAL -> json.writeBigDecimal(in);
+                case DATE -> json.writeLocalDate(in);
+                case NULLABLE_STRING_KIND -> json.writeNullableString(in);
+                default -> throw new IllegalStateException("Unknown scalar kind " + kind);
+            }
         }
     }
 }

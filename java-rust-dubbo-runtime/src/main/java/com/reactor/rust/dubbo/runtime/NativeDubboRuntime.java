@@ -202,6 +202,19 @@ public final class NativeDubboRuntime implements AutoCloseable {
         }
     }
 
-    private record ClientRegistration(int id, DubboClientKey key, boolean startupCheck) {
+    private static final class ClientRegistration {
+        private final int id;
+        private final DubboClientKey key;
+        private final boolean startupCheck;
+
+        private ClientRegistration(int id, DubboClientKey key, boolean startupCheck) {
+            this.id = id;
+            this.key = key;
+            this.startupCheck = startupCheck;
+        }
+
+        int id() { return id; }
+        DubboClientKey key() { return key; }
+        boolean startupCheck() { return startupCheck; }
     }
 }

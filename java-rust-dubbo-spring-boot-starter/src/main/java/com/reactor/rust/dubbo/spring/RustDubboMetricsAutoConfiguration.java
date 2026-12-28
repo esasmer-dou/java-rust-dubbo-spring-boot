@@ -8,6 +8,7 @@ import io.micrometer.core.instrument.binder.MeterBinder;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.function.ToDoubleFunction;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -30,7 +31,20 @@ public class RustDubboMetricsAutoConfiguration {
     @Bean("rustDubboNativeMeterBinder")
     @ConditionalOnMissingBean(name = "rustDubboNativeMeterBinder")
     MeterBinder rustDubboNativeMeterBinder(NativeDubboRuntime runtime) {
-        return new NativeDubboMeterBinder(runtime::metricsJson, 1_000_000_000L);
+        return new NativeDubboMeterBinder(new RuntimeMetricsSupplier(runtime), 1_000_000_000L);
+    }
+
+    private static final class RuntimeMetricsSupplier implements Supplier<String> {
+        private final NativeDubboRuntime runtime;
+
+        private RuntimeMetricsSupplier(NativeDubboRuntime runtime) {
+            this.runtime = runtime;
+        }
+
+        @Override
+        public String get() {
+            return runtime.metricsJson();
+        }
     }
 
     static final class NativeDubboMeterBinder implements MeterBinder {
@@ -95,16 +109,27 @@ public class RustDubboMetricsAutoConfiguration {
         @Override
         public void bindTo(MeterRegistry registry) {
             for (String[] def : GAUGES) {
-                String jsonKey = def[0];
-                Gauge.builder(def[1], this, binder -> binder.readMetric(jsonKey))
+                Gauge.builder(def[1], this, new MetricReader(def[0]))
                         .description(def[2])
                         .register(registry);
             }
             for (String[] def : COUNTERS) {
-                String jsonKey = def[0];
-                FunctionCounter.builder(def[1], this, binder -> binder.readMetric(jsonKey))
+                FunctionCounter.builder(def[1], this, new MetricReader(def[0]))
                         .description(def[2])
                         .register(registry);
+            }
+        }
+
+        private static final class MetricReader implements ToDoubleFunction<NativeDubboMeterBinder> {
+            private final String key;
+
+            private MetricReader(String key) {
+                this.key = key;
+            }
+
+            @Override
+            public double applyAsDouble(NativeDubboMeterBinder binder) {
+                return binder.readMetric(key);
             }
         }
 

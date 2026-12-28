@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
 import java.util.Objects;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.LongAdder;
 
@@ -212,6 +213,10 @@ class NativeStreamingResultList<E> extends AbstractList<E>
         }
     }
 
+    static Runnable closeAction(NativeResponse response) {
+        return new NativeResponseLease(response);
+    }
+
     static Cleaner.Cleanable registerCleaner(Object owner, LeakGuard guard) {
         return Cleanup.CLEANER.register(owner, guard);
     }
@@ -226,12 +231,17 @@ class NativeStreamingResultList<E> extends AbstractList<E>
 
     private static final class Cleanup {
         // Initialized only on the first actual streaming result, never on disabled/non-streamed paths.
-        private static final Cleaner CLEANER = Cleaner.create(task -> {
+        private static final Cleaner CLEANER = Cleaner.create(new CleanerThreadFactory());
+    }
+
+    private static final class CleanerThreadFactory implements ThreadFactory {
+        @Override
+        public Thread newThread(Runnable task) {
             Thread thread = new Thread(null, task, "reactor-dubbo-stream-cleaner", 256 * 1024L, false);
             thread.setDaemon(true);
             thread.setContextClassLoader(null);
             return thread;
-        });
+        }
     }
 
     private static final class LeakCounters {

@@ -37,7 +37,8 @@ public class RustDubboAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     DubboProviderRegistry dubboProviderRegistry(ObjectProvider<DubboProviderTelemetry> telemetry) {
-        return new DubboProviderRegistry(telemetry.getIfAvailable(() -> DubboProviderTelemetry.NONE));
+        DubboProviderTelemetry resolved = telemetry.getIfAvailable();
+        return new DubboProviderRegistry(resolved != null ? resolved : DubboProviderTelemetry.NONE);
     }
 
     @Bean
@@ -63,7 +64,8 @@ public class RustDubboAutoConfiguration {
 
     @Bean
     static DubboInjectionBeanPostProcessor dubboInjectionBeanPostProcessor(
-            GeneratedModuleCoordinator coordinator, DubboClientRegistry clients) {
+            ObjectProvider<GeneratedModuleCoordinator> coordinator,
+            ObjectProvider<DubboClientRegistry> clients) {
         return new DubboInjectionBeanPostProcessor(coordinator, clients);
     }
 

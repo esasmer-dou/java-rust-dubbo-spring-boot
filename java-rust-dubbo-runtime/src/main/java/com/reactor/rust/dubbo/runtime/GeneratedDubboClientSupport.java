@@ -16,8 +16,9 @@ public abstract class GeneratedDubboClientSupport {
     private final int timeoutMs;
     private final int maxCollectionItems;
     private final DubboCallBufferPool buffers;
-    private final AtomicReferenceArray<Hessian2Input> asyncInputs;
+    private final int asyncInputPoolSize;
     private final int asyncInputsMask;
+    private volatile AtomicReferenceArray<Hessian2Input> asyncInputs;
 
     protected GeneratedDubboClientSupport(int clientId, int timeoutMs, int maxCollectionItems,
                                           int initialBufferBytes, int retainedBuffers,
@@ -28,8 +29,22 @@ public abstract class GeneratedDubboClientSupport {
         buffers = new DubboCallBufferPool(initialBufferBytes, retainedBuffers,
                 maxRetainedBufferBytes);
         int poolSize = asyncInputPoolSize(retainedBuffers);
-        asyncInputs = new AtomicReferenceArray<>(poolSize);
+        asyncInputPoolSize = poolSize;
         asyncInputsMask = poolSize - 1;
+    }
+
+    private AtomicReferenceArray<Hessian2Input> asyncInputsPool() {
+        AtomicReferenceArray<Hessian2Input> pool = asyncInputs;
+        if (pool == null) {
+            synchronized (this) {
+                pool = asyncInputs;
+                if (pool == null) {
+                    pool = new AtomicReferenceArray<>(asyncInputPoolSize);
+                    asyncInputs = pool;
+                }
+            }
+        }
+        return pool;
     }
 
     private static int asyncInputPoolSize(int retainedBuffers) {
@@ -42,10 +57,11 @@ public abstract class GeneratedDubboClientSupport {
     }
 
     private Hessian2Input borrowAsyncInput() {
+        AtomicReferenceArray<Hessian2Input> pool = asyncInputsPool();
         int start = (int) Thread.currentThread().threadId() & asyncInputsMask;
-        int len = asyncInputs.length();
+        int len = pool.length();
         for (int i = 0; i < len; i++) {
-            Hessian2Input pooled = asyncInputs.getAndSet((start + i) & asyncInputsMask, null);
+            Hessian2Input pooled = pool.getAndSet((start + i) & asyncInputsMask, null);
             if (pooled != null) {
                 return pooled;
             }
@@ -55,10 +71,11 @@ public abstract class GeneratedDubboClientSupport {
 
     private void releaseAsyncInput(Hessian2Input input) {
         input.detach();
+        AtomicReferenceArray<Hessian2Input> pool = asyncInputsPool();
         int start = (int) Thread.currentThread().threadId() & asyncInputsMask;
-        int len = asyncInputs.length();
+        int len = pool.length();
         for (int i = 0; i < len; i++) {
-            if (asyncInputs.compareAndSet((start + i) & asyncInputsMask, null, input)) {
+            if (pool.compareAndSet((start + i) & asyncInputsMask, null, input)) {
                 return;
             }
         }
@@ -225,7 +242,9 @@ public abstract class GeneratedDubboClientSupport {
             int flag = requireValueResponse(input);
             if (isNullResponse(flag) || input.readNull()) return null;
             List<E> result = schema == null
-                    ? DirectJsonResults.open(input, itemDecoder, itemWriter, response::close, flag == RESPONSE_VALUE_WITH_ATTACHMENTS)
+                    ? DirectJsonResults.open(input, itemDecoder, itemWriter,
+                            NativeStreamingResultList.closeAction(response),
+                            flag == RESPONSE_VALUE_WITH_ATTACHMENTS)
                     : DirectJsonResults.openNative(input, itemDecoder, itemWriter, response,
                             flag == RESPONSE_VALUE_WITH_ATTACHMENTS, schema, maxCollectionItems);
             transferred = true;
@@ -301,7 +320,7 @@ public abstract class GeneratedDubboClientSupport {
         return input;
     }
 
-    protected static int requireValueResponse(Hessian2Input input) {
+    public static int requireValueResponse(Hessian2Input input) {
         int flag = input.readInt();
         if (flag == RESPONSE_WITH_EXCEPTION || flag == RESPONSE_WITH_EXCEPTION_WITH_ATTACHMENTS) {
             Object payload;
@@ -320,7 +339,7 @@ public abstract class GeneratedDubboClientSupport {
         return flag;
     }
 
-    protected static boolean isNullResponse(int flag) {
+    public static boolean isNullResponse(int flag) {
         return flag == RESPONSE_NULL_VALUE || flag == RESPONSE_NULL_VALUE_WITH_ATTACHMENTS;
     }
 }

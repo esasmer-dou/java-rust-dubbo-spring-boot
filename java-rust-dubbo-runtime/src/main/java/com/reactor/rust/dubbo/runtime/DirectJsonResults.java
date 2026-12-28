@@ -31,7 +31,7 @@ public final class DirectJsonResults {
     static <E> List<E> openNative(Hessian2Input input, NativeResponseDecoder<E> decoder,
             Hessian2JsonWriter writer, NativeResponse response, boolean attachments,
             NativeJsonSchema schema, int maxItems) {
-        return open(input, decoder, writer, response::close, attachments, null,
+        return open(input, decoder, writer, NativeStreamingResultList.closeAction(response), attachments, null,
                 new NativeProjection(response, schema, maxItems));
     }
 
@@ -43,7 +43,8 @@ public final class DirectJsonResults {
     static <E> List<E> openLazyNative(NativeResponse response, NativeResponseDecoder<E> decoder,
             NativeJsonSchema schema, int maxItems) {
         Objects.requireNonNull(response, "response");
-        NativeStreamingResultList.LeakGuard lease = new NativeStreamingResultList.LeakGuard(response::close);
+        NativeStreamingResultList.LeakGuard lease = new NativeStreamingResultList.LeakGuard(
+                NativeStreamingResultList.closeAction(response));
         boolean transferred = false;
         try {
             Objects.requireNonNull(decoder, "decoder");
@@ -296,7 +297,8 @@ public final class DirectJsonResults {
                     response.attachTo(input, maxItems);
                     GeneratedDubboClientSupport.requireValueResponse(input);
                     int size = input.readListStart();
-                    dtoDelegate = new NativeStreamingResultList<>(input, size, decoder, () -> release());
+                    dtoDelegate = new NativeStreamingResultList<>(input, size, decoder,
+                            new LazyReleaseAction(this));
                     opened = true;
                 } finally {
                     if (!opened) {
@@ -368,6 +370,23 @@ public final class DirectJsonResults {
             }
         }
 
+        private static final class LazyReleaseAction implements Runnable {
+            private LazyNativeResult<?> owner;
+
+            private LazyReleaseAction(LazyNativeResult<?> owner) {
+                this.owner = owner;
+            }
+
+            @Override
+            public void run() {
+                LazyNativeResult<?> current = owner;
+                owner = null;
+                if (current != null) {
+                    current.release();
+                }
+            }
+        }
+
         @Override
         public void close() {
             for (;;) {
@@ -393,7 +412,17 @@ public final class DirectJsonResults {
         }
     }
 
-    private record NativeProjection(NativeResponse response, NativeJsonSchema schema, int maxItems) {
+    private static final class NativeProjection {
+        private final NativeResponse response;
+        private final NativeJsonSchema schema;
+        private final int maxItems;
+
+        private NativeProjection(NativeResponse response, NativeJsonSchema schema, int maxItems) {
+            this.response = response;
+            this.schema = schema;
+            this.maxItems = maxItems;
+        }
+
         private DirectJsonWriterPool pool() {
             DirectJsonWriterPool pool = DirectJsonWriterPool.global();
             if (response.bodyLength() > pool.scanLimit) throw new DubboCodecException("Native JSON wire scan budget exceeded");

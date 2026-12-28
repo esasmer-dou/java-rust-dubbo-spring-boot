@@ -12,24 +12,6 @@ import java.util.List;
 import java.util.Map;
 
 public final class Hessian2Output {
-    private static final String BIG_DECIMAL = "java.math.BigDecimal";
-    private static final String LOCAL_DATE_HANDLE =
-            "com.alibaba.com.caucho.hessian.io.java8.LocalDateHandle";
-    private static final String LOCAL_TIME_HANDLE =
-            "com.alibaba.com.caucho.hessian.io.java8.LocalTimeHandle";
-    private static final String LOCAL_DATE_TIME_HANDLE =
-            "com.alibaba.com.caucho.hessian.io.java8.LocalDateTimeHandle";
-    private static final String[] VALUE_FIELD = {"value"};
-    private static final String[] DATE_FIELDS = {"year", "month", "day"};
-    private static final String[] TIME_FIELDS = {"hour", "minute", "second", "nano"};
-    private static final String[] DATE_TIME_FIELDS = {"date", "time"};
-    private static final String REMOTE_THROWABLE = "java.lang.RuntimeException";
-    private static final String[] REMOTE_THROWABLE_FIELDS = {"detailMessage", "cause", "remoteType"};
-    private static final byte[] BIG_DECIMAL_DEF = encodeClassDefinition(BIG_DECIMAL, VALUE_FIELD);
-    private static final byte[] LOCAL_DATE_DEF = encodeClassDefinition(LOCAL_DATE_HANDLE, DATE_FIELDS);
-    private static final byte[] LOCAL_TIME_DEF = encodeClassDefinition(LOCAL_TIME_HANDLE, TIME_FIELDS);
-    private static final byte[] LOCAL_DATE_TIME_DEF = encodeClassDefinition(LOCAL_DATE_TIME_HANDLE, DATE_TIME_FIELDS);
-    private static final byte[] REMOTE_THROWABLE_DEF = encodeClassDefinition(REMOTE_THROWABLE, REMOTE_THROWABLE_FIELDS);
     private static final int MAX_REMOTE_CAUSE_DEPTH = 8;
     private static final int MAX_REMOTE_MESSAGE_CHARS = 4096;
     private static final int MAX_REMOTE_TYPE_CHARS = 512;
@@ -280,25 +262,7 @@ public final class Hessian2Output {
 
     /** Pre-encodes the canonical Hessian2 {@code 'C'} class definition header for startup reuse. */
     public static byte[] encodeClassDefinition(String typeName, String[] fields) {
-        int estimate = 16 + typeName.length() * 3;
-        for (String field : fields) {
-            estimate += 4 + field.length() * 3;
-        }
-        ByteBuffer direct = ByteBuffer.allocateDirect(Math.max(64, estimate));
-        Hessian2Output scratch = new Hessian2Output();
-        scratch.attach(direct, 0L);
-        scratch.put((byte) 'C');
-        scratch.writeString(typeName);
-        scratch.writeInt(fields.length);
-        for (String field : fields) {
-            scratch.writeString(field);
-        }
-        int length = scratch.position();
-        byte[] encoded = new byte[length];
-        direct.flip();
-        direct.get(encoded);
-        scratch.detach();
-        return encoded;
+        return Hessian2BuiltInDefs.encodeClassDefinition(typeName, fields);
     }
 
     public void writeBigDecimal(BigDecimal value) {
@@ -306,7 +270,8 @@ public final class Hessian2Output {
             writeNull();
             return;
         }
-        writeObjectStart(BIG_DECIMAL, VALUE_FIELD, BIG_DECIMAL_DEF);
+        writeObjectStart(Hessian2BuiltInDefs.BIG_DECIMAL, Hessian2BuiltInDefs.VALUE_FIELD,
+                Hessian2BuiltInDefs.BIG_DECIMAL_DEF);
         writeString(value.toString());
     }
 
@@ -324,7 +289,8 @@ public final class Hessian2Output {
             writeNull();
             return;
         }
-        writeObjectStart(LOCAL_DATE_HANDLE, DATE_FIELDS, LOCAL_DATE_DEF);
+        writeObjectStart(Hessian2BuiltInDefs.LOCAL_DATE_HANDLE, Hessian2BuiltInDefs.DATE_FIELDS,
+                Hessian2BuiltInDefs.LOCAL_DATE_DEF);
         writeInt(value.getYear());
         writeInt(value.getMonthValue());
         writeInt(value.getDayOfMonth());
@@ -335,7 +301,8 @@ public final class Hessian2Output {
             writeNull();
             return;
         }
-        writeObjectStart(LOCAL_TIME_HANDLE, TIME_FIELDS, LOCAL_TIME_DEF);
+        writeObjectStart(Hessian2BuiltInDefs.LOCAL_TIME_HANDLE, Hessian2BuiltInDefs.TIME_FIELDS,
+                Hessian2BuiltInDefs.LOCAL_TIME_DEF);
         writeInt(value.getHour());
         writeInt(value.getMinute());
         writeInt(value.getSecond());
@@ -347,7 +314,8 @@ public final class Hessian2Output {
             writeNull();
             return;
         }
-        writeObjectStart(LOCAL_DATE_TIME_HANDLE, DATE_TIME_FIELDS, LOCAL_DATE_TIME_DEF);
+        writeObjectStart(Hessian2BuiltInDefs.LOCAL_DATE_TIME_HANDLE, Hessian2BuiltInDefs.DATE_TIME_FIELDS,
+                Hessian2BuiltInDefs.LOCAL_DATE_TIME_DEF);
         writeLocalDate(value.toLocalDate());
         writeLocalTime(value.toLocalTime());
     }
@@ -361,7 +329,8 @@ public final class Hessian2Output {
     }
 
     private void writeRemoteThrowable(Throwable value, int depth) {
-        writeObjectStart(REMOTE_THROWABLE, REMOTE_THROWABLE_FIELDS, REMOTE_THROWABLE_DEF);
+        writeObjectStart(Hessian2BuiltInDefs.REMOTE_THROWABLE, Hessian2BuiltInDefs.REMOTE_THROWABLE_FIELDS,
+                Hessian2BuiltInDefs.REMOTE_THROWABLE_DEF);
         writeString(truncate(value.getMessage(), MAX_REMOTE_MESSAGE_CHARS));
         Throwable cause = value.getCause();
         if (cause == null || cause == value || depth + 1 >= MAX_REMOTE_CAUSE_DEPTH) {
@@ -434,7 +403,7 @@ public final class Hessian2Output {
             }
             writeMapEnd();
         } else if (value instanceof DynamicDubboObject current) {
-            String[] fields = current.fields().keySet().toArray(String[]::new);
+            String[] fields = current.fields().keySet().toArray(new String[0]);
             writeObjectStart(current.typeName(), fields);
             for (String field : fields) {
                 writeDynamic(current.fields().get(field));
